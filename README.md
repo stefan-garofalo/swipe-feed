@@ -52,7 +52,18 @@ curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://your-app.vercel.app/ap
 
 ### Hot hours
 
-**Schedule** never picks a time outside `POST_WINDOW_START`–`POST_WINDOW_END` in `POST_TIMEZONE` (15:00–19:00 Europe/Rome by default) and keeps `MIN_POST_SPACING_MINUTES` (150) from every other post, posted or waiting. With these defaults that's two slots a day, for example 15:00 and 17:30. A thread counts as one post. You can change the gap in the Activity sheet (30 minutes to 6 hours); that overrides the env value.
+**Schedule** never picks a time outside `POST_WINDOW_START`–`POST_WINDOW_END` in `POST_TIMEZONE` (15:00–19:00 Europe/Rome by default) and keeps `MIN_POST_SPACING_MINUTES` (150) from every other post, posted or waiting. With these defaults that's two slots a day, for example 15:00 and 17:30. A thread counts as one post. You can change the gap in the Activity sheet (30 minutes to 6 hours); that overrides the env value. Bulk approvals each take the next free slot automatically (rolling into the next day when today's window is full).
+
+### Web Push
+
+Optional. Set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` (a `mailto:` or `https:` contact). In the Activity sheet, turn on **Push notifications**. On iPhone, add the app to the Home Screen first (Share → Add to Home Screen), then open it from there and enable push. When your agent publishes new drafts (`POST /api/agent/items` with `added > 0`), you get a notification. Missing VAPID keys only skip push; publishing still works.
+
+### Agent API and MCP
+
+Agents can read and edit the feed without the phone form:
+
+- REST (`Authorization: Bearer $AGENT_TOKEN`): `GET/PATCH/DELETE /api/agent/items…`, `GET /api/agent/queue`
+- MCP over HTTP: `POST /api/mcp` (JSON-RPC: `tools/list`, `tools/call` for `list_items`, `get_item`, `update_item`, `delete_item`, `list_queue`, `get_x_status`)
 
 When an auto-scheduled post comes due, the publisher checks again: if something went out less than the gap ago (a "Now" post, say), or the slot passed more than an hour ago outside the window, the post moves to the next free slot instead of going out. Times you pick yourself and "Now" are not moved. Posts you make outside the app aren't seen.
 

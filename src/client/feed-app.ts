@@ -70,6 +70,79 @@ export function startFeed(): () => void {
     if (!confirm(`Disconnect @${XS.username}? Scheduled posts wait until you connect again.`)) return;
     try { const r = await api('/api/x/disconnect', {}); showX(r.x); toast('X disconnected'); } catch (e) { toast((e as Error).message); }
   };
+
+  // ---------- Web Push (Activity toggle) ----------
+  // iOS Safari only delivers push from an installed Home Screen app; other browsers work from a tab.
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || !!(navigator as unknown as { standalone?: boolean }).standalone;
+  const urlB64ToUint8 = (b64: string) => {
+    const pad = '='.repeat((4 - (b64.length % 4)) % 4), raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+    const out = new Uint8Array(raw.length); for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i); return out;
+  };
+  let pushOn = false, pushBusy = false, pushCfg = false;
+  function showPush(opts: { configured: boolean; subscribed: boolean; hint?: string }) {
+    pushCfg = opts.configured; pushOn = opts.subscribed;
+    const who = $('#pushWho'), btn = $('#pushBtn');
+    if (!who || !btn) return;
+    who.classList.remove('bad', 'hint');
+    if (!opts.configured) { who.textContent = 'Not set up: add VAPID keys in Vercel'; who.classList.add('hint'); btn.textContent = 'Off'; btn.classList.remove('on'); (btn as El).disabled = true; return; }
+    if (!('serviceWorker' in navigator) || !('PushManager' in window)) { who.textContent = 'This browser does not support Web Push'; who.classList.add('hint'); btn.textContent = 'Off'; btn.classList.remove('on'); (btn as El).disabled = true; return; }
+    if (isIOS && !isStandalone()) { who.textContent = 'On iPhone: Share → Add to Home Screen, then open the app and turn this on'; who.classList.add('hint'); btn.textContent = 'Off'; btn.classList.remove('on'); (btn as El).disabled = true; return; }
+    who.textContent = opts.hint || (opts.subscribed ? 'On: notified when new drafts land' : 'Off: tap to enable on this device');
+    if (opts.hint) who.classList.add('hint');
+    btn.textContent = opts.subscribed ? 'On' : 'Off'; btn.classList.toggle('on', !opts.subscribed); (btn as El).disabled = pushBusy;
+  }
+  async function pushEndpoint(): Promise<string | null> {
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      return sub?.endpoint || null;
+    } catch { return null; }
+  }
+  async function refreshPush() {
+    if (!$('#pushBtn')) return;
+    try {
+      const ep = await pushEndpoint();
+      const q = ep ? `?endpoint=${encodeURIComponent(ep)}` : '';
+      const d = await api('/api/push/status' + q);
+      showPush({ configured: !!d.configured, subscribed: !!d.subscribed });
+    } catch { showPush({ configured: false, subscribed: false, hint: 'Could not check push status' }); }
+  }
+  async function enablePush() {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') { showPush({ configured: true, subscribed: false, hint: 'Permission denied — allow notifications in browser settings' }); return; }
+    const { publicKey } = await api('/api/push/vapid');
+    const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlB64ToUint8(publicKey) });
+    const json = sub.toJSON();
+    await api('/api/push/subscribe', { endpoint: json.endpoint, keys: json.keys, userAgent: navigator.userAgent });
+    showPush({ configured: true, subscribed: true });
+    toast('Push notifications on');
+  }
+  async function disablePush() {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (sub) {
+      try { await api('/api/push/unsubscribe', { endpoint: sub.endpoint }); } catch { /* still drop local */ }
+      try { await sub.unsubscribe(); } catch { /* ignore */ }
+    }
+    showPush({ configured: true, subscribed: false });
+    toast('Push notifications off');
+  }
+  $('#pushBtn').onclick = async () => {
+    if (pushBusy || (pushBtnDisabled())) return;
+    pushBusy = true; ($('#pushBtn') as El).disabled = true;
+    try { if (pushOn) await disablePush(); else await enablePush(); }
+    catch (e) { toast((e as Error).message); await refreshPush(); }
+    finally { pushBusy = false; ($('#pushBtn') as El).disabled = false; }
+  };
+  const pushBtnDisabled = () => !pushCfg || (isIOS && !isStandalone()) || !('PushManager' in window);
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => { /* offline / first load */ });
+  }
+  refreshPush();
   // Back from X: say how it went, then clean the address bar.
   {
     const q = new URLSearchParams(location.search), how = q.get('x');

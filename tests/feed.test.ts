@@ -112,6 +112,73 @@ describe('scheduling', () => {
     expect((await nextAutoSlot(db)).toISOString()).toBe(new Date(rome('2026-12-21', '17:00')).toISOString());
     expect((await saveSettings(db, { spacingMin: 5 })).status).toBe(400);
   });
+  it('bulk approving 6 posts fills hot-hours slots across days (Europe/Rome, 150 min)', async () => {
+    await addMedia(...[4, 5, 6].map(n => `m/p${n}.png`));
+    await upsertItems(db, [4, 5, 6].map(n => piece(n)));
+    // Morning: first two land today 15:00 and 17:30, then roll to the next days.
+    clock.set(rome('2026-12-21', '10:00'));
+    const times: string[] = [];
+    for (const id of ['p1', 'p2', 'p3', 'p4', 'p5', 'p6']) {
+      const r = await body(await decide(db, { id, action: 'post', caption: `cap ${id}`, when: 'auto' }));
+      expect(r.ok).toBe(true);
+      times.push(r.runAt);
+    }
+    expect(times).toEqual([
+      new Date(rome('2026-12-21', '15:00')).toISOString(),
+      new Date(rome('2026-12-21', '17:30')).toISOString(),
+      new Date(rome('2026-12-22', '15:00')).toISOString(),
+      new Date(rome('2026-12-22', '17:30')).toISOString(),
+      new Date(rome('2026-12-23', '15:00')).toISOString(),
+      new Date(rome('2026-12-23', '17:30')).toISOString(),
+    ]);
+    // Each decision stores the scheduled time for the Activity UI.
+    const rows = await db.select().from(requests).where(eq(requests.kind, 'post'));
+    expect(rows.every(r => r.scheduleMode === 'auto' && r.status === 'queued')).toBe(true);
+    expect(rows.map(r => r.runAt!.toISOString()).sort()).toEqual([...times].sort());
+  });
+  it('bulk approve after 19:00 Rome starts tomorrow; respects an already-scheduled post', async () => {
+    await addMedia('m/p4.png', 'm/p5.png', 'm/p6.png', 'm/p7.png');
+    await upsertItems(db, [4, 5, 6, 7].map(n => piece(n)));
+    // Seed an existing auto post tomorrow at 15:00.
+    clock.set(rome('2026-12-21', '10:00'));
+    const seeded = await body(await decide(db, { id: 'p1', action: 'post', caption: 'seed', when: 'auto' }));
+    expect(seeded.runAt).toBe(new Date(rome('2026-12-21', '15:00')).toISOString());
+    // Past today's window: new approvals must not land tonight.
+    clock.set(rome('2026-12-21', '20:00'));
+    const times: string[] = [];
+    for (const id of ['p2', 'p3', 'p4', 'p5', 'p6', 'p7']) {
+      times.push((await body(await decide(db, { id, action: 'post', caption: `cap ${id}`, when: 'auto' }))).runAt);
+    }
+    // Today 15:00 is taken by the seed; next free after 20:00 is tomorrow 17:30 (15:00 of tomorrow is free... wait)
+    // occupied: today 15:00. after=20:00+hold → clamp to tomorrow 15:00. Spacing from today 15:00 is fine (24h).
+    // So: 22 15:00, 22 17:30, 23 15:00, 23 17:30, 24 15:00, 24 17:30
+    expect(times).toEqual([
+      new Date(rome('2026-12-22', '15:00')).toISOString(),
+      new Date(rome('2026-12-22', '17:30')).toISOString(),
+      new Date(rome('2026-12-23', '15:00')).toISOString(),
+      new Date(rome('2026-12-23', '17:30')).toISOString(),
+      new Date(rome('2026-12-24', '15:00')).toISOString(),
+      new Date(rome('2026-12-24', '17:30')).toISOString(),
+    ]);
+  });
+  it('bulk approve mid-window fills remaining today then rolls over', async () => {
+    await addMedia('m/p4.png', 'm/p5.png', 'm/p6.png');
+    await upsertItems(db, [4, 5, 6].map(n => piece(n)));
+    clock.set(rome('2026-12-21', '16:02')); // inside window → first slot rounds to 16:05
+    const times: string[] = [];
+    for (const id of ['p1', 'p2', 'p3', 'p4', 'p5', 'p6']) {
+      times.push((await body(await decide(db, { id, action: 'post', caption: `cap ${id}`, when: 'auto' }))).runAt);
+    }
+    // 16:05; +150m = 18:35 (in window); +150m = 21:05 → next day 15:00, then 17:30, 15:00, 17:30
+    expect(times).toEqual([
+      new Date(rome('2026-12-21', '16:05')).toISOString(),
+      new Date(rome('2026-12-21', '18:35')).toISOString(),
+      new Date(rome('2026-12-22', '15:00')).toISOString(),
+      new Date(rome('2026-12-22', '17:30')).toISOString(),
+      new Date(rome('2026-12-23', '15:00')).toISOString(),
+      new Date(rome('2026-12-23', '17:30')).toISOString(),
+    ]);
+  });
 });
 
 describe('edit and batch requests for the agent', () => {
