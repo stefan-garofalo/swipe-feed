@@ -16,6 +16,7 @@ export default function FeedApp() {
     <div className="app">
       <header>
         <h1>Feed<span id="n"></span><span id="dry" className="tag dry" hidden style={{ marginLeft: 8 }}>DRY RUN</span></h1>
+        <button className="pill xpill" id="bX" hidden>Connect X</button>
         <button className="pill" id="bBack">Back to grid</button>
         <button className="ib" id="bView" aria-label="Grid view" aria-pressed="false" title="Grid view"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.2" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2" /></svg></button>
         <button className="ib" id="bSkipped" aria-label="Skipped"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></svg></button>
@@ -70,6 +71,7 @@ export default function FeedApp() {
         <div className="grab"></div>
         <h2>Activity<button className="x" data-close="">Done</button></h2>
         <div className="holdrow"><span>Gap between posts<small id="hhWin">Hot hours</small></span><div className="holdctl" id="holdCtl"><button className="hb" id="holdMinus" aria-label="Shorter gap">−</button><b id="holdMin">2 h 30 min</b><button className="hb" id="holdPlus" aria-label="Longer gap">+</button></div></div>
+        <div className="holdrow" id="xRow"><span>X account<small id="xWho">Checking…</small></span><button className="holdsw" id="xBtn">Connect</button></div>
         <div className="list" id="actList"></div>
         <button className="signout" id="bSignOut">Sign out</button>
       </section>

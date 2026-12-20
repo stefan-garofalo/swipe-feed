@@ -203,3 +203,7 @@ body.grid footer,body.grid .hint{display:none}
 .login input{font:inherit;font-size:17px;padding:14px;border-radius:12px;border:1px solid #262626;background:#0d0d0d;color:var(--fg);outline:none}
 .login input:focus{border-color:#3a3a3a}
 .login .err{color:var(--no);font-size:14px;min-height:20px}
+.pill.xpill{padding:7px 12px;font-size:14px;white-space:nowrap}
+.pill.xpill.need{background:var(--fg);color:#0a0a0a;border-color:var(--fg);font-weight:600}
+#xRow{border-bottom:1px solid #1c1c1c}
+#xRow small.bad{color:#fbbf24}

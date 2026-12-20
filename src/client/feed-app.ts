@@ -47,6 +47,38 @@ export function startFeed(): () => void {
   const fmtMin = (m: number) => m >= 60 && m % 60 === 0 ? (m / 60) + ' h' : m >= 60 ? Math.floor(m / 60) + ' h ' + (m % 60) + ' min' : m + ' min';
   const newKey = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2)).replace(/[^\w-]/g, '');
 
+  // ---------- X account (OAuth 2.0) ----------
+  // The header pill appears only when posting needs it; the Activity sheet always shows the account.
+  let XS: Record<string, any> | null = null;
+  function showX(x: Record<string, any>) {
+    XS = x;
+    const need = !x.connected && (!x.dryRun || !!x.needsReconnect);
+    $('#bX').hidden = !need; $('#bX').classList.toggle('need', need);
+    $('#bX').textContent = x.needsReconnect ? 'Reconnect X' : 'Connect X';
+    const who = $('#xWho');
+    who.textContent = x.connected ? `Connected as @${x.username}${x.canUploadMedia ? '' : ' · no media.write: reconnect to post media'}`
+      : x.needsReconnect ? `@${x.username || '?'} needs reconnecting` : !x.configured ? 'Not set up: add X_CLIENT_ID and X_CLIENT_SECRET' : x.dryRun ? 'Not connected (dry run: not needed yet)' : 'Not connected';
+    who.classList.toggle('bad', !x.connected && !x.dryRun);
+    $('#xBtn').textContent = x.connected ? 'Disconnect' : x.needsReconnect ? 'Reconnect' : 'Connect';
+    $('#xBtn').classList.toggle('on', !x.connected);
+    ($('#xBtn') as El).disabled = !x.configured && !x.connected;
+  }
+  const connectX = () => { if (XS && !XS.configured) return toast('Set X_CLIENT_ID and X_CLIENT_SECRET in Vercel first', null, 5000); location.href = '/api/x/connect'; };
+  $('#bX').onclick = connectX;
+  $('#xBtn').onclick = async () => {
+    if (!XS?.connected) return connectX();
+    if (!confirm(`Disconnect @${XS.username}? Scheduled posts wait until you connect again.`)) return;
+    try { const r = await api('/api/x/disconnect', {}); showX(r.x); toast('X disconnected'); } catch (e) { toast((e as Error).message); }
+  };
+  // Back from X: say how it went, then clean the address bar.
+  {
+    const q = new URLSearchParams(location.search), how = q.get('x');
+    if (how) {
+      history.replaceState(null, '', location.pathname);
+      timers.push(window.setTimeout(() => how === 'connected' ? toast(`Connected as @${q.get('as') || ''}`, null, 4000) : toast(q.get('reason') || 'Connecting X failed', null, 7000), 600));
+    }
+  }
+
   // ---------- feed ----------
   async function load() {
     try {
@@ -67,12 +99,14 @@ export function startFeed(): () => void {
   function showStatus(d: any) {
     if (d.captionMax > 0) CAP_MAX = d.captionMax;
     if (d.blobAccess) BLOB_ACCESS = d.blobAccess;
+    if (d.x) showX(d.x);
     if (d.schedule) { SCHED = d.schedule; TZ = d.schedule.timeZone || TZ; if (!spacingDirty && d.schedule.spacingMin) SPACING = d.schedule.spacingMin; $('#dry').hidden = !d.schedule.dryRun; }
     showSpacing();
     // The server posts by itself now. Warn only when something is actually waiting on a part that hasn't checked in.
     const warn: string[] = [];
     const late = (iso: string | null, min: number) => !!iso && Date.now() - +new Date(iso) > min * 60000;
     if (late(d.dueSince, 20) && (!d.publisher || late(d.publisher.at, 20))) warn.push(`Posts are waiting: the publisher last ran ${d.publisher ? ago(d.publisher.at) : 'never'}. Check the cron job and CRON_SECRET.`);
+    if (XS && !XS.dryRun && !XS.connected && d.dueSince) warn.push(XS.needsReconnect ? 'Posts are waiting: X needs reconnecting. Tap Reconnect X.' : 'Posts are waiting: connect your X account. Tap Connect X.');
     if (late(d.waitingSince, 10) && !d.webhook && (!d.agent || late(d.agent.at, 10))) warn.push(d.agent ? `Your agent last checked in ${ago(d.agent.at)}. Edit and batch requests wait until it's back.` : 'Your agent has not checked in yet. Edit and batch requests wait for it.');
     if ('open' in d || 'failed' in d) { $('#actDot').hidden = !d.open; $('#actDot').classList.toggle('bad', d.failed > 0); }
     if ('dueSince' in d || 'waitingSince' in d) { $('#warn').style.display = warn.length ? 'block' : 'none'; $('#warn').textContent = warn.join(' '); }

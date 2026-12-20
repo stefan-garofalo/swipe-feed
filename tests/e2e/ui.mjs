@@ -92,6 +92,7 @@ const front = p => p.locator('.card:not(.back)');
   const act = await p.locator('#actList').innerText();
   ok(/Posted/.test(act) && /Dry run/.test(act), 'Activity: posted (dry run)');
   ok(/Gap between posts/.test(await p.locator('#shAct').innerText()), 'Activity: spacing control');
+  ok(/X account/.test(await p.locator('#xRow').innerText()) && /Connect|Disconnect|Reconnect/.test(await p.locator('#xBtn').innerText()), 'Activity: X account row: ' + await p.locator('#xWho').innerText());
   await p.click('#holdPlus'); await p.waitForTimeout(1200);
   ok(/3 h/.test(await p.locator('#holdMin').innerText()), 'spacing stepper: 2 h 30 min -> 3 h');
   await p.click('#holdMinus'); await p.waitForTimeout(1200);
