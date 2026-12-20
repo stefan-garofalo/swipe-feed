@@ -7,6 +7,8 @@ description: Use when coming up with, drafting or reviewing posts for X, in any 
 
 Principles from Adam Holter's article ["how to do good on X (i think)"](https://x.com/AdamHoltererer/status/2113302028101525511). They're one person's experience, so test them against the owner's own results.
 
+For @stefangarofalo, follow [stefan-x-playbook](../stefan-x-playbook/SKILL.md) first; this is the general background.
+
 Make drafts for the owner to judge. They decide what goes out, and they'll often rewrite your caption.
 
 ## The two things that matter most
@@ -30,12 +32,12 @@ Check each idea against all four:
 3. **Check every idea** against the four tests above, then ask: is this really the owner's view, and is it true?
 4. **Vary the shapes:** ranking, reaction, visual gag, short take, how-to. Don't send ten versions of one post.
 5. **Publish each draft as soon as it's ready**, without waiting for the batch:
-   `node agent/feed.mjs new <slug> --batch <name>`, then add the file and fill in `meta.json`, then `node agent/feed.mjs publish <piece>`.
+   `node scripts/feed.mjs new <slug> --batch <name>`, then add the file and fill in `meta.json`, then `node scripts/feed.mjs publish <piece>`.
 
 Two optional shapes:
 
 - **Quote post.** If a draft answers a specific X post, add `"quote": {"url", "handle", "name", "text"}` to its `meta.json`, with `text` copied word for word. The owner sees the quoted post in the app and can change or clear the link.
-- **Thread.** If several drafts make one argument, publish each one, then draft the thread: `node agent/feed.mjs thread put <id> <file.json>` with `{"title", "parts": [{"num", "text"}]}`. Only do this when the pieces need each other; separate posts are the default.
+- **Thread.** If several drafts make one argument, publish each one, then draft the thread: `node scripts/feed.mjs thread put <id> <file.json>` with `{"title", "parts": [{"num", "text"}]}`. Only do this when the pieces need each other; separate posts are the default.
 
 A batch is done when every draft is in the app and you've named the owner's opinion each one rests on. Publishing never posts. Only the owner's swipe does.
 
