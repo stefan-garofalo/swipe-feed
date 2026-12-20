@@ -130,8 +130,19 @@ export const xPosts = pgTable('x_posts', {
   index('x_posts_caption').on(t.captionHash),
 ]);
 
+// Web Push subscriptions for the owner (one row per browser/device endpoint).
+export const pushSubscriptions = pgTable('push_subscriptions', {
+  endpoint: text('endpoint').primaryKey(),
+  p256dh: text('p256dh').notNull(),
+  auth: text('auth').notNull(),
+  userAgent: text('user_agent'),
+  createdAt: ts('created_at').notNull(),
+  updatedAt: ts('updated_at').notNull(),
+});
+
 export type Item = typeof items.$inferSelect;
 export type Decision = typeof decisions.$inferSelect;
 export type Request = typeof requests.$inferSelect;
 export type Thread = typeof threads.$inferSelect;
 export type XPost = typeof xPosts.$inferSelect;
+export type PushSubscription = typeof pushSubscriptions.$inferSelect;

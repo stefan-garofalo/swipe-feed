@@ -71,6 +71,7 @@ export default function FeedApp() {
         <div className="grab"></div>
         <h2>Activity<button className="x" data-close="">Done</button></h2>
         <div className="holdrow"><span>Gap between posts<small id="hhWin">Hot hours</small></span><div className="holdctl" id="holdCtl"><button className="hb" id="holdMinus" aria-label="Shorter gap">−</button><b id="holdMin">2 h 30 min</b><button className="hb" id="holdPlus" aria-label="Longer gap">+</button></div></div>
+        <div className="holdrow" id="pushRow"><span>Push notifications<small id="pushWho">Checking…</small></span><button className="holdsw" id="pushBtn" type="button">Off</button></div>
         <div className="holdrow" id="xRow"><span>X account<small id="xWho">Checking…</small></span><button className="holdsw" id="xBtn">Connect</button></div>
         <div className="list" id="actList"></div>
         <button className="signout" id="bSignOut">Sign out</button>

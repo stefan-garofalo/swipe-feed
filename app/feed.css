@@ -205,5 +205,6 @@ body.grid footer,body.grid .hint{display:none}
 .login .err{color:var(--no);font-size:14px;min-height:20px}
 .pill.xpill{padding:7px 12px;font-size:14px;white-space:nowrap}
 .pill.xpill.need{background:var(--fg);color:#0a0a0a;border-color:var(--fg);font-weight:600}
-#xRow{border-bottom:1px solid #1c1c1c}
-#xRow small.bad{color:#fbbf24}
+#xRow,#pushRow{border-bottom:1px solid #1c1c1c}
+#xRow small.bad,#pushWho.bad{color:#fbbf24}
+#pushWho.hint{color:var(--mu)}

@@ -70,7 +70,9 @@ Agent routes (`Authorization: Bearer $AGENT_TOKEN`):
 
 | Route | Purpose |
 |---|---|
-| `POST /api/agent/items`, `GET /api/agent/items/<id>` | Upsert drafts (each with an optional `quote`), read one |
+| `POST /api/agent/items`, `GET /api/agent/items`, `GET/PATCH/DELETE /api/agent/items/<id>` | Upsert drafts; list (filter `batch`/`status`); read; partially update caption/alts/quote/title/numbers/source/`scheduled_at`/decision; delete drafts |
+| `GET /api/agent/queue` | Queued/scheduled posts in order, with `Europe/Rome` slot times |
+| `POST /api/mcp` (also `GET`) | Streamable HTTP MCP (JSON-RPC): `list_items`, `get_item`, `update_item`, `delete_item`, `list_queue`, `get_x_status` |
 | `GET /api/agent/media-keys`, `POST /api/agent/media/token`, `POST /api/agent/media/commit` | Media already stored; upload token; record an upload |
 | `GET /api/agent/pending`, `POST /api/agent/claim`, `POST /api/agent/status` | Edit and batch requests: list, take, ack |
 | `GET /api/agent/request/<id>`, `POST /api/agent/cancel` | A request's status; cancel one |

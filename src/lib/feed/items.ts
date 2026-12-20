@@ -8,6 +8,7 @@ import { env } from '../env';
 import { bad, json } from '../http';
 import { quoteUrl, xLength } from '../x/text';
 import { resolveWhen } from '../schedule/service';
+import { notifyNewDrafts } from '../push';
 import { itemOut, kvGet, newRequest, refKeys, threadOut } from './common';
 import { requestAction } from './requests';
 
@@ -230,12 +231,9 @@ export async function upsertItems(db: DB, list: IncomingItem[]) {
       if (x.quote !== undefined) await tx.update(items).set({ quote: cleanQuote(x.quote) }).where(eq(items.id, x.id));
     }
   });
+  // Notify the owner's devices; never let push failure fail the upsert.
+  if (added > 0) await notifyNewDrafts(db, added);
   return json({ ok: true, added, updated });
-}
-
-export async function agentItem(db: DB, id: string) {
-  const [r] = await db.select({ i: items, status: decisions.status, tweetUrl: decisions.tweetUrl }).from(items).leftJoin(decisions, eq(decisions.itemId, items.id)).where(eq(items.id, id));
-  return r ? json({ item: { ...itemOut(r.i), mediaKey: r.i.media, thumbKey: r.i.thumb, status: r.status, tweetUrl: r.tweetUrl } }) : bad('unknown item', 404);
 }
 
 export async function heartbeat(db: DB, info: unknown) {

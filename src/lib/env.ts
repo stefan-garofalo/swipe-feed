@@ -29,4 +29,8 @@ export const env = {
   get webhookToken() { return process.env.PIPELINE_WEBHOOK_TOKEN || ''; },
   get appUrl() { return (process.env.APP_URL || (process.env.VERCEL_PROJECT_PRODUCTION_URL ? 'https://' + process.env.VERCEL_PROJECT_PRODUCTION_URL : '')).replace(/\/$/, ''); },
   get blobAccess(): 'public' | 'private' { return process.env.BLOB_ACCESS === 'public' ? 'public' : 'private'; },
+  /** Web Push VAPID. All three must be set together; otherwise push is skipped. */
+  get vapidPublicKey() { return (process.env.VAPID_PUBLIC_KEY || '').trim(); },
+  get vapidPrivateKey() { return (process.env.VAPID_PRIVATE_KEY || '').trim(); },
+  get vapidSubject() { return (process.env.VAPID_SUBJECT || '').trim() || 'mailto:owner@localhost'; },
 };
