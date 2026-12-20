@@ -2,7 +2,14 @@
 :root{--bg:#0a0a0a;--fg:#f5f5f5;--mu:#818181;--ln:#1f1f1f;--card:#121212;--go:#22c55e;--no:#ef4444;--ed:#e5e5e5}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:clip;background:var(--bg);color:var(--fg);font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;-webkit-font-smoothing:antialiased;overscroll-behavior:none}
-.app{display:flex;flex-direction:column;height:100dvh;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+/* The hidden attribute must win over any display rule (.tag is inline-block, which kept the DRY RUN badge on screen). */
+[hidden]{display:none!important}
+/* App shell: pinned to the layout viewport (same box as 100dvh, and it stays full height in an iOS home-screen app,
+   where the dvh/vh units can come out short). The header and the action bar pad themselves out of the notch and home indicator. */
+.app{position:fixed;inset:0;display:flex;flex-direction:column;padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px)}
+/* Set by feed-app.ts only when an iOS home-screen app reports a viewport shorter than its full-screen web view. */
+html.ios-fullh .app{bottom:auto;height:var(--app-h)}
+html.ios-fullh .sheet,html.ios-fullh .scrim{bottom:calc(100% - var(--app-h))}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
 header{display:flex;align-items:center;gap:8px;padding:10px 16px 6px}
 header h1{font-size:17px;font-weight:600;margin:0;flex:1}
@@ -18,11 +25,13 @@ main{flex:1;position:relative;margin:0 12px;min-height:0;min-width:0}
 .card{position:absolute;inset:0;background:var(--card);border-radius:18px;overflow:hidden;display:flex;flex-direction:column;touch-action:pan-y;will-change:transform;transition:transform .28s cubic-bezier(.2,.8,.2,1),opacity .28s}
 .card.back{transform:scale(.96) translateY(10px);opacity:.6;pointer-events:none}
 .card.drag{transition:none}
-.media{flex:0 0 auto;width:100%;max-height:66%;background:#000;position:relative;overflow:hidden;touch-action:none}
+/* The picture takes every pixel the caption does not need, and scales to fit it; a blurred copy fills the letterbox. */
+.media{flex:1 1 0;min-height:0;width:100%;background:#000;position:relative;overflow:hidden;touch-action:none}
 .media video,.media img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;display:block}
+.media img.bd{inset:-10%;width:120%;height:120%;object-fit:cover;filter:blur(28px) brightness(.45) saturate(1.15);pointer-events:none}
 .snd{position:absolute;right:10px;bottom:10px;width:32px;height:32px;border-radius:16px;background:rgba(0,0,0,.55);display:grid;place-items:center}
 .snd svg{width:16px;height:16px;stroke:#fff;fill:none;stroke-width:2}
-.txt{flex:1;min-height:0;overflow:auto;padding:14px 16px 16px;-webkit-overflow-scrolling:touch}
+.txt{flex:0 1 auto;max-height:45%;min-height:0;overflow:auto;overscroll-behavior:contain;padding:14px 16px 16px;-webkit-overflow-scrolling:touch}
 .cap{font-size:18px;line-height:1.35;margin:0 0 10px}
 .meta{font-size:13px;color:var(--mu)}
 .more{margin-top:10px;font-size:13px;color:var(--mu);display:none}
@@ -33,7 +42,7 @@ main{flex:1;position:relative;margin:0 12px;min-height:0;min-width:0}
 .stamp.l{right:18px;color:var(--no);border-color:var(--no);transform:rotate(8deg)}
 .stamp.r{left:18px;color:var(--go);border-color:var(--go);transform:rotate(-8deg)}
 .stamp.u{top:auto;bottom:18px;left:50%;color:#93c5fd;border-color:#93c5fd;transform:translateX(-50%)}
-footer{display:flex;justify-content:center;gap:20px;padding:12px 0 10px}
+footer{display:flex;justify-content:center;gap:20px;padding:12px 0 max(10px,env(safe-area-inset-bottom,0px))}
 .act{width:58px;height:58px;border-radius:29px;border:1px solid var(--ln);background:#111;display:grid;place-items:center}
 .act:active{transform:scale(.94)}
 .act svg{width:24px;height:24px;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
@@ -45,6 +54,8 @@ footer{display:flex;justify-content:center;gap:20px;padding:12px 0 10px}
 .pill{border:1px solid #2a2a2a;border-radius:22px;padding:10px 18px;color:var(--fg)}
 .hint{position:absolute;z-index:5;left:0;right:0;bottom:14px;text-align:center;font-size:13px;color:var(--mu);pointer-events:none}
 @media (max-width:899px){.khint{display:none}}
+/* The caption box hugs its text now, so make room for the first-run hint under it instead of drawing over the meta line. */
+main:has(#hint:not([hidden])) .card .txt{padding-bottom:40px}
 /* sheets */
 .scrim{position:fixed;inset:0;background:rgba(0,0,0,.55);opacity:0;pointer-events:none;transition:opacity .2s;z-index:10}
 .scrim.on{opacity:1;pointer-events:auto}
@@ -104,13 +115,13 @@ input[type=datetime-local]{width:100%;margin-top:10px;background:#0d0d0d;border:
 .toast button{color:#93c5fd;font-weight:600;padding:2px 10px}
 .toast:not(.u) button{display:none}
 /* threads */
-.card.th .media{max-height:52%}
+.card.th .txt{max-height:55%}
 .thstrip{display:flex;gap:6px;overflow:hidden;margin:0 0 12px}
 .thstrip img,.thstrip .tx{width:48px;height:48px;border-radius:8px;object-fit:cover;background:#000;flex:0 0 auto}
 .thstrip .tx{background:#1b1b1b;display:grid;place-items:center;color:var(--mu);font-size:13px}
 .thopen{display:block;width:100%;margin-top:12px;padding:12px;border:1px solid #2a2a2a;border-radius:14px;font-weight:600;font-size:15px}
 .tbtn{color:inherit;text-decoration:underline}
-#shThread{top:0;max-height:none;height:100dvh;border-radius:0;padding:calc(6px + env(safe-area-inset-top)) 0 0;max-width:640px}
+#shThread{top:0;max-height:none;height:auto;border-radius:0;padding:calc(6px + env(safe-area-inset-top)) 0 0;max-width:640px}
 #shThread h2{margin:0;padding:6px 16px 10px;border-bottom:1px solid #1f1f1f;gap:10px}
 #shThread h2 input{flex:1;min-width:0;background:none;border:0;outline:0;color:var(--fg);font:inherit;font-weight:600}
 #tSaved{font-size:12px;color:var(--mu);font-weight:400;white-space:nowrap}

@@ -17,9 +17,9 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <head>
-        {/* iOS home-screen app: Next emits mobile-web-app-capable; Safari still reads the apple- prefixed one. */}
+        {/* iOS home-screen app: Next emits mobile-web-app-capable; Safari still reads the apple- prefixed one.
+            The status-bar style comes from metadata.appleWebApp above (a second tag here only duplicated it). */}
         <meta name="apple-mobile-web-app-capable" content="yes" />
-        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
       </head>
       <body>{children}</body>
     </html>

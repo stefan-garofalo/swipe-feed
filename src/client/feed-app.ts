@@ -36,6 +36,25 @@ export function startFeed(): () => void {
     clearTimeout(toastTimer); toastTimer = window.setTimeout(() => { $('#toast').classList.remove('on'); undoFn = null; }, ms || (undo ? 5000 : 2600));
   }
   $('#toastU').onclick = () => { const f = undoFn; $('#toast').classList.remove('on'); undoFn = null; f && f(); };
+
+  // ---------- full-screen guard (iOS home-screen app) ----------
+  // With viewport-fit=cover and a black-translucent status bar the web view covers the whole screen, but iOS can report a
+  // viewport shorter than it (after launch or a return from the background), which leaves a dead band under the action bar.
+  // Only when the page is drawn under the status bar (top inset > 0, so the web view is full screen) and the portrait
+  // viewport is shorter than the screen, size the shell to the screen. navigator.standalone exists only in iOS home-screen apps.
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none';
+  document.body.appendChild(probe);
+  function fitScreen() {
+    const root = document.documentElement, sh = screen.height, short = sh - window.innerHeight;
+    const fix = (navigator as Navigator & { standalone?: boolean }).standalone === true && matchMedia('(orientation: portrait)').matches
+      && window.innerWidth === screen.width && probe.offsetHeight > 0 && short > 0 && short < 200;
+    root.classList.toggle('ios-fullh', fix);
+    if (fix) root.style.setProperty('--app-h', sh + 'px'); else root.style.removeProperty('--app-h');
+  }
+  fitScreen();
+  for (const ev of ['resize', 'orientationchange', 'pageshow']) window.addEventListener(ev, fitScreen, { signal });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) fitScreen(); }, { signal });
   const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
   const fmtTime = (iso: string) => {
     const d = new Date(iso), t = new Date(), o = { timeZone: TZ };
@@ -224,11 +243,13 @@ export function startFeed(): () => void {
   const mediaHtml = (m: Card, opts = '') => m.kind === 'video'
     ? `<video src="${esc(m.media)}" poster="${esc(m.thumb || '')}" muted loop playsinline preload="metadata"${opts}></video>`
     : `<img src="${esc(m.media)}" alt="">`;
+  // The picture is scaled to fit the card, so a blurred copy of it fills the letterbox instead of a flat black band.
+  const backdrop = (m: Card) => { const src = m.kind === 'video' ? m.thumb : m.media; return src ? `<img class="bd" src="${esc(src)}" alt="" aria-hidden="true">` : ''; };
   function threadCardEl(it: Card) {
     const c = document.createElement('div'); c.className = 'card th';
-    const first = it.parts.find((p: Card) => p.media), n = it.parts.length, ratio = first && first.aspect ? 1 / first.aspect : 1;
-    const media = !first ? `<div class="textcard">${esc(it.parts[0]?.text || it.title)}</div>` : mediaHtml(first);
-    c.innerHTML = `<div class="media" style="aspect-ratio:${ratio}">${media}<div class="stamp r">OPEN</div><div class="stamp l">SKIP</div><div class="stamp u">LATER</div></div>
+    const first = it.parts.find((p: Card) => p.media), n = it.parts.length;
+    const media = !first ? `<div class="textcard">${esc(it.parts[0]?.text || it.title)}</div>` : backdrop(first) + mediaHtml(first);
+    c.innerHTML = `<div class="media">${media}<div class="stamp r">OPEN</div><div class="stamp l">SKIP</div><div class="stamp u">LATER</div></div>
       <div class="txt"><div class="thstrip">${it.parts.slice(0, 12).map((p: Card) => p.thumb ? `<img src="${esc(p.thumb)}" alt="">` : '<div class="tx">Aa</div>').join('')}</div>
       <p class="cap">${esc(it.parts[0]?.text || it.title)}</p>
       <div class="meta">${it.deferred ? '<span class="tag">Later</span>' : ''}<span class="tag">Thread · ${n} posts</span>${esc(it.title)}</div>
@@ -239,14 +260,13 @@ export function startFeed(): () => void {
   function cardEl(it: Card) {
     if (it.thread) return threadCardEl(it);
     const c = document.createElement('div'); c.className = 'card';
-    const ratio = it.media && it.aspect ? 1 / it.aspect : it.media ? 1 : 16 / 9;
-    const media = !it.media ? `<div class="textcard">${esc(it.title || it.numbers || 'Text post')}</div>` : it.kind === 'video'
+    const media = !it.media ? `<div class="textcard">${esc(it.title || it.numbers || 'Text post')}</div>` : backdrop(it) + (it.kind === 'video'
       ? mediaHtml(it) + `<button class="snd" aria-label="Sound"><svg viewBox="0 0 24 24"><path d="M11 5L6 9H3v6h3l5 4V5z"/><path d="M16 9l5 6M21 9l-5 6"/></svg></button>`
-      : mediaHtml(it);
+      : mediaHtml(it));
     const extra = [it.numbers && `<p>${esc(it.numbers)}</p>`, it.source && `<p>Source: ${esc(it.source)}</p>`, ...(it.alts || []).map((a: string) => `<p>“${esc(a)}”</p>`)].filter(Boolean).join('');
     // A draft may come with notes and caption options but no caption: show the notes so the card still says what it is.
     const cap = it.caption ? `<p class="cap">${esc(it.caption)}</p>` : `<p class="cap none">${esc(it.numbers ? 'No caption yet: ' + it.numbers.split('\n')[0] : it.alts?.length ? `No caption yet · ${it.alts.length} option${it.alts.length > 1 ? 's' : ''}` : 'No caption yet')}</p>`;
-    c.innerHTML = `<div class="media" style="aspect-ratio:${ratio}">${media}<div class="stamp r">POST</div><div class="stamp l">SKIP</div><div class="stamp u">LATER</div></div>
+    c.innerHTML = `<div class="media">${media}<div class="stamp r">POST</div><div class="stamp l">SKIP</div><div class="stamp u">LATER</div></div>
       <div class="txt">${cap}
       <div class="meta">${it.edited ? '<span class="tag">Updated</span>' : ''}${it.deferred ? '<span class="tag">Later</span>' : ''}${thTag(it)}${qTag(it)}#${esc(it.num ?? '')} · ${esc(it.title || '')}${extra ? ' · <button class="mb" style="color:inherit;text-decoration:underline">details</button>' : ''} · <button class="tbtn mk">Make a thread</button></div>
       <div class="more">${extra}</div></div>`;
@@ -907,5 +927,6 @@ export function startFeed(): () => void {
     ac.abort(); clearInterval(iv1); clearInterval(iv2); clearTimeout(toastTimer); clearTimeout(tSaveT); clearTimeout(spacingTimer);
     timers.forEach(clearTimeout);
     $$('.card').forEach(c => c.remove());
+    probe.remove(); document.documentElement.classList.remove('ios-fullh'); document.documentElement.style.removeProperty('--app-h');
   };
 }
