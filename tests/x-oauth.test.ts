@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import type { DB } from '@/lib/db';
 import { kv, requests } from '@/lib/db/schema';
 import { clock } from '@/lib/clock';
-import { authorizeUrl, pkcePair, SCOPES } from '@/lib/x/oauth2';
+import { authorizeUrl, hasMediaUploadScope, MEDIA_UPLOAD_SCOPE, pkcePair, SCOPES } from '@/lib/x/oauth2';
 import { connectionStatus, getAccessToken, saveConnection, seal, unseal, XNotConnected } from '@/lib/x/token-store';
 import { finishConnect, startConnect } from '@/lib/x/connect';
 import { createXClient } from '@/lib/x/client';
@@ -59,10 +59,18 @@ describe('PKCE and the authorize URL', () => {
     expect(pkcePair('dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk').challenge).toBe('E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM');
     expect(pkcePair().verifier).toMatch(/^[\w-]{43}$/);
   });
-  it('asks for the posting scopes with S256', () => {
+  it('asks for the posting scopes with S256, including canonical media', () => {
     const u = new URL(authorizeUrl({ clientId: 'cid', redirectUri: 'https://a.b/api/x/callback', state: 'st', challenge: 'ch' }));
     expect(u.origin + u.pathname).toBe('https://x.com/i/oauth2/authorize');
-    expect(Object.fromEntries(u.searchParams)).toEqual({ response_type: 'code', client_id: 'cid', redirect_uri: 'https://a.b/api/x/callback', scope: 'tweet.read tweet.write users.read media.write offline.access', state: 'st', code_challenge: 'ch', code_challenge_method: 'S256' });
+    expect(SCOPES).toEqual(['tweet.read', 'tweet.write', 'users.read', 'media', 'offline.access']);
+    expect(MEDIA_UPLOAD_SCOPE).toBe('media');
+    expect(Object.fromEntries(u.searchParams)).toEqual({ response_type: 'code', client_id: 'cid', redirect_uri: 'https://a.b/api/x/callback', scope: 'tweet.read tweet.write users.read media offline.access', state: 'st', code_challenge: 'ch', code_challenge_method: 'S256' });
+  });
+  it('treats media and legacy media.write as upload-capable', () => {
+    expect(hasMediaUploadScope(['tweet.read', 'media'])).toBe(true);
+    expect(hasMediaUploadScope('tweet.write media.write offline.access')).toBe(true);
+    expect(hasMediaUploadScope(['tweet.read', 'tweet.write', 'users.read', 'offline.access'])).toBe(false);
+    expect(hasMediaUploadScope('')).toBe(false);
   });
   it('seals tokens so the database never holds them in plain text', () => {
     const s = seal('secret-token');
@@ -107,6 +115,27 @@ describe('Connect X', () => {
     process.env.X_REDIRECT_URI = 'https://stefan.example/api/x/callback';
     const s = await startConnect(db, new Request('https://preview-123.vercel.app/api/x/connect'));
     expect(new URL((s as { url: string }).url).searchParams.get('redirect_uri')).toBe('https://stefan.example/api/x/callback');
+  });
+  it('refuses a token that lacks the media upload scope', async () => {
+    const { r } = await connect(fakeX({ scope: 'tweet.read tweet.write users.read offline.access' }));
+    expect(r).toMatchObject({ error: expect.stringMatching(/media/) });
+    expect((await connectionStatus(db)).connected).toBe(false);
+  });
+  it('canUploadMedia is true for media and for legacy media.write tokens', async () => {
+    await saveConnection(db, { accessToken: 'a', refreshToken: 'r', expiresAt: Date.now() + 3600e3, scope: 'tweet.read tweet.write users.read media offline.access' }, { id: '1', username: 'stefangarofalo' });
+    expect((await connectionStatus(db)).canUploadMedia).toBe(true);
+    await saveConnection(db, { accessToken: 'a', refreshToken: 'r', expiresAt: Date.now() + 3600e3, scope: 'tweet.read tweet.write users.read media.write offline.access' }, { id: '1', username: 'stefangarofalo' });
+    expect((await connectionStatus(db)).canUploadMedia).toBe(true);
+    await saveConnection(db, { accessToken: 'a', refreshToken: 'r', expiresAt: Date.now() + 3600e3, scope: 'tweet.read tweet.write users.read offline.access' }, { id: '1', username: 'stefangarofalo' });
+    expect((await connectionStatus(db)).canUploadMedia).toBe(false);
+  });
+  it('stores the scope X returns (media), even when authorize asked for media.write historically', async () => {
+    // Live X tokens echo the canonical `media` scope after consent.
+    const { r } = await connect(fakeX({ scope: 'offline.access tweet.write media users.read tweet.read' }));
+    expect(r).toEqual({ username: 'stefangarofalo' });
+    const st = await connectionStatus(db);
+    expect(st.scopes).toEqual(expect.arrayContaining(['media', 'tweet.write']));
+    expect(st.canUploadMedia).toBe(true);
   });
 });
 

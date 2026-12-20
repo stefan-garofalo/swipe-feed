@@ -5,7 +5,16 @@ import { createHash, randomBytes } from 'node:crypto';
 import { nowMs } from '../clock';
 
 export const AUTHORIZE_URL = 'https://x.com/i/oauth2/authorize';
-export const SCOPES = ['tweet.read', 'tweet.write', 'users.read', 'media.write', 'offline.access'];
+// X's OAuth 2.0 scope for media upload is `media` (OpenAPI securitySchemes.OAuth2UserToken).
+// Older docs and some clients say `media.write`; X may echo either. Prefer the canonical name.
+export const MEDIA_UPLOAD_SCOPE = 'media';
+export const SCOPES = ['tweet.read', 'tweet.write', 'users.read', MEDIA_UPLOAD_SCOPE, 'offline.access'];
+
+/** True when the token can call POST /2/media/upload/* (canonical `media`, or legacy `media.write`). */
+export function hasMediaUploadScope(scopes: string[] | string): boolean {
+  const list = typeof scopes === 'string' ? scopes.split(/\s+/).filter(Boolean) : scopes;
+  return list.includes('media') || list.includes('media.write');
+}
 
 export type ClientCreds = { clientId: string; clientSecret: string };
 export type TokenSet = { accessToken: string; refreshToken: string | null; expiresAt: number; scope: string };

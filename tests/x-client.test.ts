@@ -100,9 +100,28 @@ describe('X API v2 client', () => {
     expect(e.kind).toBe('definite'); expect(e.status).toBe(401); expect(dead.calls).toHaveLength(2);
   });
 
-  it('a 403 on media upload says the media.write scope is missing', async () => {
+  it('a 403 on media upload says the media scope is missing and to reconnect', async () => {
     const e = await client(mockFetch(() => ({ status: 403, json: { title: 'Forbidden' } })).f).uploadMedia(new Uint8Array(1), 'image/png').catch(x => x);
-    expect(e.message).toMatch(/media\.write/);
+    expect(e.message).toMatch(/media scope/);
+    expect(e.message).toMatch(/Reconnect X/);
+  });
+
+  it('PNG image upload uses tweet_image and initialize/append/finalize', async () => {
+    const { f, calls } = mockFetch(c => {
+      if (c.url.endsWith('/2/media/upload/initialize')) return { json: { data: { id: 'PNG1' } } };
+      if (c.url.includes('/append')) return { status: 204 };
+      if (c.url.endsWith('/finalize')) return { json: { data: { id: 'PNG1' } } };
+      return { status: 404 };
+    });
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    expect(await client(f).uploadMedia(png, 'image/png')).toBe('PNG1');
+    expect(JSON.parse(calls[0].body as string)).toEqual({ media_type: 'image/png', total_bytes: 8, media_category: 'tweet_image' });
+    expect(calls.map(c => c.url)).toEqual([
+      'https://api.x.com/2/media/upload/initialize',
+      'https://api.x.com/2/media/upload/PNG1/append',
+      'https://api.x.com/2/media/upload/PNG1/finalize',
+    ]);
+    expect(calls.every(c => c.headers.authorization === 'Bearer user-token')).toBe(true);
   });
 
   it('dry run never calls fetch', async () => {
