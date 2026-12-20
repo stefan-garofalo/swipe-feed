@@ -20,6 +20,10 @@ export const env = {
   /** "Post now" waits this long before it can go out, so Undo is instant. */
   get postNowHoldMs() { return int(process.env.POST_NOW_HOLD_SECONDS, 30, 0, 600) * 1000; },
   get dryRun() { return /^(1|true|yes)$/i.test(process.env.X_DRY_RUN || ''); },
+  get xClientId() { return process.env.X_CLIENT_ID || ''; },
+  get xClientSecret() { return process.env.X_CLIENT_SECRET || ''; },
+  /** Must match a callback URL registered on the X app. Default: <this origin>/api/x/callback. */
+  get xRedirectUri() { return process.env.X_REDIRECT_URI || ''; },
   get xHandle() { return (process.env.X_HANDLE || '').replace(/^@/, ''); },
   get webhookUrl() { return process.env.PIPELINE_WEBHOOK_URL || ''; },
   get webhookToken() { return process.env.PIPELINE_WEBHOOK_TOKEN || ''; },

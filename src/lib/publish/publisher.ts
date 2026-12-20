@@ -20,6 +20,7 @@ import { kvSet } from '../feed/common';
 import { inWindow } from '../schedule/hot-hours';
 import { hotHours, lastPosted, nextAutoSlot } from '../schedule/service';
 import { XApiError, XMediaPending, type XApi } from '../x/client';
+import { XNotConnected } from '../x/token-store';
 import { quoteTweetId, tweetUrl } from '../x/text';
 import type { MediaReader } from '../media';
 
@@ -215,8 +216,10 @@ async function send({ db, x, handle }: PublishDeps, r: Request, partIndex: numbe
     await db.update(xPosts).set({ status: 'posted', tweetId: res.id, url, updatedAt: now() }).where(where);
     return { id: res.id, url };
   } catch (e) {
-    if (e instanceof XApiError && e.kind !== 'unknown') await db.delete(xPosts).where(and(where, eq(xPosts.status, 'pending'))); // X refused it: nothing went out
-    else await db.update(xPosts).set({ status: 'unknown', error: String((e as Error).message).slice(0, 500), updatedAt: now() }).where(where);
+    // Only the client can tell that a call may have reached X, and it says so with kind 'unknown'. Anything else (X refused it,
+    // no token, a failure before the request left) means nothing went out, so the ledger row goes and a retry is allowed.
+    if (e instanceof XApiError && e.kind === 'unknown') await db.update(xPosts).set({ status: 'unknown', error: String(e.message).slice(0, 500), updatedAt: now() }).where(where);
+    else await db.delete(xPosts).where(and(where, eq(xPosts.status, 'pending')));
     throw e;
   }
 }
@@ -266,6 +269,8 @@ async function waitForMedia(deps: PublishDeps, r: Request, token: string, mediaI
 const hhmm = (d: Date) => d.toISOString().slice(11, 16) + ' UTC';
 async function handleError(deps: PublishDeps, r: Request, token: string, e: unknown, prefix: string): Promise<Outcome> {
   const msg = String((e as Error)?.message || e).slice(0, 400);
+  // No usable X connection: nothing was sent. Wait for Connect X without using up attempts.
+  if (e instanceof XNotConnected) return requeue(deps, r, token, new Date(nowMs() + 5 * 60_000), `${prefix}${msg}`, { refund: true });
   if (e instanceof XApiError && e.kind === 'unknown') return fail(deps, r, token, `${prefix}Check X before retrying: ${msg}`);
   // Transient: network trouble before anything was sent, X 5xx on upload, rate limits, Blob hiccups. Permanent: X said no (4xx).
   const transient = !(e instanceof XApiError) || e.kind === 'rate_limited' || e.status == null || e.status >= 500;

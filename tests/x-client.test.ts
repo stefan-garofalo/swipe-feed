@@ -1,33 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { authorizationHeader, pct, sign, signatureBase } from '@/lib/x/oauth1';
 import { createDryRunClient, createXClient, XApiError, XMediaPending } from '@/lib/x/client';
 import { quoteTweetId, quoteUrl, xLength } from '@/lib/x/text';
-
-// The worked example from X's "Creating a signature" docs.
-const DOC = {
-  consumerKey: 'xvz1evFS4wEEPTGEFPHBog', consumerSecret: 'kAcSOqF21Fu85e7zjz7ZN2U4ZRhfV3WpwPAoE3Z7kBw',
-  token: '370773112-GmHxMAgYyLbNEtIKZeRNFsMKPR9EyMZeS9weJAEb', tokenSecret: 'LswwdoUaIvS8ltyTt5jkRh4J50vUPVVHtR2YPi5kE',
-};
-
-describe('OAuth 1.0a', () => {
-  it('matches the signature in the X docs example', () => {
-    const base = signatureBase('POST', 'https://api.twitter.com/1.1/statuses/update.json?include_entities=true', [
-      ['status', 'Hello Ladies + Gentlemen, a signed OAuth request!'],
-      ['oauth_consumer_key', DOC.consumerKey], ['oauth_nonce', 'kYjzVBB8Y0ZFabxSWbWovY3uYSQ2pTgmZeNu2VS4cg'],
-      ['oauth_signature_method', 'HMAC-SHA1'], ['oauth_timestamp', '1318622958'], ['oauth_token', DOC.token], ['oauth_version', '1.0'],
-    ]);
-    expect(base.startsWith('POST&https%3A%2F%2Fapi.twitter.com%2F1.1%2Fstatuses%2Fupdate.json&include_entities%3Dtrue%26oauth_consumer_key')).toBe(true);
-    expect(sign(base, DOC.consumerSecret, DOC.tokenSecret)).toBe('hCtSmYh+iHYCEqBWrE7C7hYmtUk=');
-  });
-  it('builds the header with every oauth field, percent-encoded', () => {
-    const h = authorizationHeader('POST', 'https://api.twitter.com/1.1/statuses/update.json?include_entities=true', DOC, {
-      formParams: [['status', 'Hello Ladies + Gentlemen, a signed OAuth request!']], nonce: 'kYjzVBB8Y0ZFabxSWbWovY3uYSQ2pTgmZeNu2VS4cg', timestamp: 1318622958,
-    });
-    expect(h).toContain('oauth_signature="hCtSmYh%2BiHYCEqBWrE7C7hYmtUk%3D"');
-    expect(h).toMatch(/^OAuth oauth_consumer_key="xvz1evFS4wEEPTGEFPHBog", oauth_nonce=/);
-  });
-  it('encodes the RFC 3986 reserved characters encodeURIComponent misses', () => { expect(pct("a!*'()b")).toBe('a%21%2A%27%28%29b'); });
-});
 
 type Call = { method: string; url: string; headers: Record<string, string>; body: unknown };
 function mockFetch(handler: (c: Call) => { status?: number; json?: unknown; headers?: Record<string, string> } | Error) {
@@ -41,7 +14,7 @@ function mockFetch(handler: (c: Call) => { status?: number; json?: unknown; head
   }) as unknown as typeof fetch;
   return { f, calls };
 }
-const client = (f: typeof fetch, extra = {}) => createXClient({ credentials: DOC, fetch: f, sleep: async () => {}, ...extra });
+const client = (f: typeof fetch, extra = {}) => createXClient({ token: async () => 'user-token', fetch: f, sleep: async () => {}, ...extra });
 
 describe('X API v2 client', () => {
   it('posts text, quote and reply with the right v2 body', async () => {
@@ -54,7 +27,7 @@ describe('X API v2 client', () => {
     expect(JSON.parse(calls[0].body as string)).toEqual({ text: 'hi' });
     expect(JSON.parse(calls[1].body as string)).toEqual({ text: 'q', media: { media_ids: ['m1'] }, quote_tweet_id: '42' });
     expect(JSON.parse(calls[2].body as string)).toEqual({ text: 'r', reply: { in_reply_to_tweet_id: '1871' } });
-    expect(calls[0].headers.authorization).toMatch(/^OAuth .*oauth_signature="/);
+    expect(calls[0].headers.authorization).toBe('Bearer user-token');
     expect(calls[0].headers['content-type']).toBe('application/json');
   });
 
@@ -106,6 +79,30 @@ describe('X API v2 client', () => {
     expect(upNet.kind).toBe('definite'); // nothing is posted by an upload
     const noId = await client(mockFetch(() => ({ status: 201, json: { data: {} } })).f).createTweet({ text: 'x' }).catch(e => e);
     expect(noId.kind).toBe('unknown');
+  });
+
+  it('uses the user Bearer token on media upload too', async () => {
+    const { f, calls } = mockFetch(c => c.url.endsWith('/initialize') ? { json: { data: { id: 'I1' } } } : c.url.endsWith('/finalize') ? { json: { data: { id: 'I1' } } } : { status: 204 });
+    await client(f).uploadMedia(new Uint8Array(3), 'image/png');
+    expect(calls.map(c => c.headers.authorization)).toEqual(Array(calls.length).fill('Bearer user-token'));
+    expect(calls[0].url).toBe('https://api.x.com/2/media/upload/initialize');
+  });
+
+  it('a 401 gets one retry with a refreshed token, then fails as definite', async () => {
+    const asked: boolean[] = [];
+    const token = async ({ force = false } = {}) => { asked.push(force); return force ? 'new-token' : 'old-token'; };
+    const ok = mockFetch(c => c.headers.authorization === 'Bearer old-token' ? { status: 401, json: { title: 'Unauthorized' } } : { status: 201, json: { data: { id: '7', text: 'x' } } });
+    expect((await createXClient({ token, fetch: ok.f }).createTweet({ text: 'x' })).id).toBe('7');
+    expect(asked).toEqual([false, true]);
+    expect(ok.calls.map(c => c.headers.authorization)).toEqual(['Bearer old-token', 'Bearer new-token']);
+    const dead = mockFetch(() => ({ status: 401, json: { title: 'Unauthorized' } }));
+    const e = await createXClient({ token, fetch: dead.f }).createTweet({ text: 'x' }).catch(x => x);
+    expect(e.kind).toBe('definite'); expect(e.status).toBe(401); expect(dead.calls).toHaveLength(2);
+  });
+
+  it('a 403 on media upload says the media.write scope is missing', async () => {
+    const e = await client(mockFetch(() => ({ status: 403, json: { title: 'Forbidden' } })).f).uploadMedia(new Uint8Array(1), 'image/png').catch(x => x);
+    expect(e.message).toMatch(/media\.write/);
   });
 
   it('dry run never calls fetch', async () => {

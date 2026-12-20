@@ -1,7 +1,6 @@
 // X API v2 client for posting: chunked media upload (initialize / append / finalize / STATUS) and POST /2/tweets,
-// signed with OAuth 1.0a User Context. The app needs "Read and write" permission; see README.
+// authenticated with an OAuth 2.0 user access token (scopes tweet.write, media.write). See README "X API setup".
 import { randomUUID } from 'node:crypto';
-import { authorizationHeader, type OAuth1Credentials } from './oauth1';
 
 export type MediaCategory = 'tweet_image' | 'tweet_gif' | 'tweet_video';
 export type CreateTweet = { text: string; mediaIds?: string[]; quoteTweetId?: string | null; inReplyTo?: string | null };
@@ -13,6 +12,7 @@ export interface XApi {
   uploadMedia(data: Uint8Array, contentType: string, opts?: { deadline?: number }): Promise<string>;
   /** Waits for an already uploaded media id. Returns false if X no longer knows it or processing failed. */
   waitMedia(mediaId: string, opts?: { deadline?: number }): Promise<boolean>;
+  /** Must throw XApiError with kind 'unknown' whenever the post may have been created; any other error means it was not. */
   createTweet(t: CreateTweet): Promise<{ id: string; text: string }>;
 }
 
@@ -33,8 +33,10 @@ export const categoryFor = (contentType: string): MediaCategory =>
   contentType.startsWith('video/') ? 'tweet_video' : contentType === 'image/gif' ? 'tweet_gif' : 'tweet_image';
 
 type Fetch = typeof fetch;
+/** Returns the user's access token; `force` asks for a refreshed one after X answered 401. */
+export type TokenSource = (opts?: { force?: boolean }) => Promise<string>;
 export type XClientOptions = {
-  credentials: OAuth1Credentials;
+  token: TokenSource;
   fetch?: Fetch;
   baseUrl?: string;
   sleep?: (ms: number) => Promise<void>;
@@ -52,20 +54,32 @@ export function createXClient(o: XClientOptions): XApi {
 
   async function call(method: 'GET' | 'POST', path: string, body?: { json?: unknown; form?: FormData }, { createsPost = false } = {}) {
     const url = base + path;
-    const headers: Record<string, string> = { authorization: authorizationHeader(method, url, o.credentials) };
-    let payload: BodyInit | undefined;
-    if (body?.json !== undefined) { headers['content-type'] = 'application/json'; payload = JSON.stringify(body.json); }
+    let payload: BodyInit | undefined, type: string | undefined;
+    if (body?.json !== undefined) { type = 'application/json'; payload = JSON.stringify(body.json); }
     else if (body?.form) payload = body.form;
-    let res: Response;
-    try {
-      res = await f(url, { method, headers, body: payload, signal: AbortSignal.timeout(timeoutMs) });
-    } catch (e) {
-      // We can't tell whether X received it. For a post that matters; for uploads and reads it doesn't.
-      throw new XApiError(`X API ${method} ${path}: ${(e as Error).message}`, createsPost ? 'unknown' : 'definite');
+    let res: Response | undefined;
+    // A 401 means X rejected the token before doing anything, so one retry with a refreshed token is safe, even for a post.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const token = await o.token({ force: attempt > 0 });
+      const headers: Record<string, string> = { authorization: `Bearer ${token}`, ...(type ? { 'content-type': type } : {}) };
+      try {
+        res = await f(url, { method, headers, body: payload, signal: AbortSignal.timeout(timeoutMs) });
+      } catch (e) {
+        // We can't tell whether X received it. For a post that matters; for uploads and reads it doesn't.
+        throw new XApiError(`X API ${method} ${path}: ${(e as Error).message}`, createsPost ? 'unknown' : 'definite');
+      }
+      if (res.status !== 401) break;
     }
-    const text = await res.text();
+    res = res!;
+    let text: string;
+    try { text = await res.text(); } catch (e) {
+      // The response started, so X got the request: for a post, whether it was created is unknown.
+      throw new XApiError(`X API ${method} ${path}: response cut off: ${(e as Error).message}`, createsPost ? 'unknown' : 'definite', res.status);
+    }
     let json: any = null; try { json = text ? JSON.parse(text) : null; } catch {}
     if (res.ok) return json;
+    if (res.status === 401) throw new XApiError(`X rejected the access token (401): ${json?.detail || json?.title || 'unauthorized'}. Connect X again if this repeats.`, 'definite', 401, undefined, json);
+    if (res.status === 403 && /media/.test(path)) throw new XApiError(`X refused the media upload (403): ${json?.detail || json?.title || 'forbidden'}. The connection needs the media.write scope: tap Connect X again.`, 'definite', 403, undefined, json);
     const detail = json?.detail || json?.errors?.[0]?.message || json?.title || text.slice(0, 200) || res.statusText;
     if (res.status === 429) {
       const reset = Number(res.headers.get('x-rate-limit-reset'));
@@ -144,8 +158,3 @@ export function createDryRunClient(log: (m: string, d?: unknown) => void = () =>
   };
 }
 
-export function xCredentialsFromEnv(): OAuth1Credentials | null {
-  const e = process.env;
-  if (!e.X_API_KEY || !e.X_API_SECRET || !e.X_ACCESS_TOKEN || !e.X_ACCESS_TOKEN_SECRET) return null;
-  return { consumerKey: e.X_API_KEY, consumerSecret: e.X_API_SECRET, token: e.X_ACCESS_TOKEN, tokenSecret: e.X_ACCESS_TOKEN_SECRET };
-}
