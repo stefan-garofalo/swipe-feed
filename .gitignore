@@ -1,7 +1,13 @@
 node_modules/
+.next/
+out/
 dist/
+coverage/
+*.tsbuildinfo
+next-env.d.ts
 .env
-.dev.vars
+.env*.local
+.vercel/
 refs/
 pieces/*
 !pieces/example-still/
