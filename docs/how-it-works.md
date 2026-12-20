@@ -8,7 +8,7 @@ One Next.js app on Vercel, with Postgres for state and Blob for media:
 | API | `app/api/**/route.ts` over `src/lib/feed/*` | Owner routes (session cookie) and agent routes (bearer token) |
 | Publisher | `src/lib/publish/publisher.ts` | Sends due posts and threads to X; run by the cron and right after a "Post now" undo window |
 | Scheduler | `src/lib/schedule/` | Hot hours: next free slot in the window, spacing |
-| X client | `src/lib/x/` | OAuth 1.0a signing, v2 media upload and `POST /2/tweets`, dry run |
+| X client | `src/lib/x/` | OAuth 2.0 connect and token refresh, v2 media upload and `POST /2/tweets`, dry run |
 | Database | `src/lib/db/schema.ts`, `drizzle/` | `items`, `decisions`, `requests`, `threads`, `kv`, plus `media` and `x_posts` |
 | Agent CLI | `scripts/feed.mjs`, `scripts/publish-draft.mjs` | Publishes drafts from `pieces/`, reads and acks requests |
 
@@ -23,6 +23,8 @@ Your content agent always calls the app, never the other way round (except the o
 **The publisher posts.** Claim (queued → claimed with a lock token), upload media to X if any (status `posting`, "Uploading media to X"), then the commit point: a transaction that locks the request row, checks it's still ours, and inserts the `x_posts` ledger row as `pending`. Then `POST /2/tweets`. Success marks the ledger `posted` and the request, decision and thread `posted` with the tweet id and link. See README "Never posting twice" for the failure rules.
 
 **You undo a post.** Undo cancels while the request is queued, claimed or uploading media; the publisher's commit then finds it canceled and stops. Once the ledger row exists the call is in flight and Undo answers "too late". An undone post returns to the feed with the caption you wrote.
+
+**Connecting X.** Connect X (`/api/x/connect`, owner only) stores a PKCE verifier under a random one-time `state` in `kv` and redirects to X. `/api/x/callback` takes that state back (10 minutes, single use), exchanges the code, reads `/2/users/me`, and stores the encrypted tokens in `kv` `x_oauth`. The publisher asks the token store for an access token only when it actually sends something; with `X_DRY_RUN=true` it never does.
 
 **Hot hours.** See README. Auto-scheduled posts are re-checked when due and moved if something went out too recently or the slot passed outside the window.
 
@@ -61,6 +63,8 @@ Owner routes (session cookie; non-GET calls must come from the same origin):
 | `POST /api/upload` | Blob client-upload token for a reference image |
 | `GET /api/media/<key>` | Media and reference images (owner or agent), with range requests |
 | `POST /api/auth/login`, `POST /api/auth/logout` | Passcode sign-in |
+| `GET /api/x/connect`, `GET /api/x/callback` | Connect X (OAuth 2.0 with PKCE); the callback is matched by its one-time state |
+| `GET /api/x/status`, `POST /api/x/disconnect` | Connected account; forget it and revoke its tokens |
 
 Agent routes (`Authorization: Bearer $AGENT_TOKEN`):
 

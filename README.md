@@ -1,6 +1,6 @@
 # Swipe Feed
 
-A phone app for reviewing drafted posts for X, set up for [@stefangarofalo](https://x.com/stefangarofalo). An AI agent makes drafts, you swipe, and the server posts to X through the X API inside your hot hours. No Mac, no browser automation.
+A phone app for reviewing drafted posts for X, set up for [@stefangarofalo](https://x.com/stefangarofalo). An AI agent makes drafts, you swipe, and the server posts to X through the X API (OAuth 2.0) inside your hot hours. No Mac, no browser automation.
 
 - **Swipe right:** post. **Schedule** (the default) picks the next free slot in 15:00–19:00 Europe/Rome, at least 2 h 30 min after any other post. **Pick time** takes any time; **Now** posts after a 30-second undo window. The caption box is editable, caption options show as chips, and an X post link makes it a quote post.
 - **Swipe left:** skip. Skipped drafts can be restored.
@@ -16,7 +16,7 @@ On a desktop browser there is also a grid view of every draft, and the arrow key
  your content agent ──> pieces/NNN/meta.json + media
                               │  node scripts/feed.mjs publish NNN
                               ▼
- Phone app  <──>  Next.js on Vercel  ──>  X API v2 (OAuth 1.0a)
+ Phone app  <──>  Next.js on Vercel  ──>  X API v2 (OAuth 2.0)
                   Postgres + Blob         posts, media, quotes, threads
                       │   ▲
        Vercel Cron ───┘   └── edit / batch requests: webhook or GET /api/agent/pending
@@ -37,8 +37,8 @@ The repo also has an analytics app for your own X posts ([analytics/](analytics)
    ```
 5. **Deploy**, open the URL, sign in with your passcode, and on iPhone use Share > Add to Home Screen.
 6. **Try a draft**: put `FEED_URL` and `AGENT_TOKEN` in `.env` on your machine and run `node scripts/feed.mjs publish example-still`.
-7. **Test posting without posting**: with `X_DRY_RUN=true`, swipe right and choose Now. Activity shows "Dry run: nothing sent to X". The top bar shows a DRY RUN tag while it's on.
-8. **Go live**: add the X keys (below), set `X_DRY_RUN=false`, redeploy.
+7. **Test posting without posting**: with `X_DRY_RUN=true`, swipe right and choose Now. Activity shows "Dry run: nothing sent to X". The top bar shows a DRY RUN tag while it's on. No X tokens are needed for this.
+8. **Go live**: set up the X app (below), add `X_CLIENT_ID` and `X_CLIENT_SECRET`, set `X_DRY_RUN=false` and redeploy. Then tap **Connect X** in the top bar (or Activity > X account) and authorize @stefangarofalo. Activity shows "Connected as @stefangarofalo".
 
 ### Scheduled posting
 
@@ -58,15 +58,25 @@ When an auto-scheduled post comes due, the publisher checks again: if something 
 
 ### X API setup
 
-1. In the [X developer portal](https://developer.x.com/en/portal/dashboard), create a project and an app.
-2. **User authentication settings**: turn on OAuth 1.0a, set **App permissions** to **Read and write**, type "Web App, Automated App or Bot", and any callback/website URL (your Vercel URL works). Save.
-3. **Keys and tokens**: copy the **API Key and Secret** (`X_API_KEY`, `X_API_SECRET`), then generate the **Access Token and Secret** for @stefangarofalo (`X_ACCESS_TOKEN`, `X_ACCESS_TOKEN_SECRET`). Generate the access token *after* setting Read and write, or it stays read-only and posting fails with 403.
-4. Your X API plan must allow posting (`POST /2/tweets`) and media upload. Check its monthly post limit against how often you post.
+X turned off OAuth 1.0a for apps created on or after 1 December 2026, so the app uses **OAuth 2.0 User Context**: Authorization Code Flow with PKCE, as a confidential client.
 
-The client ([src/lib/x/client.ts](src/lib/x/client.ts)) signs every call with OAuth 1.0a and uses only v2 endpoints:
+1. In the [X developer portal](https://developer.x.com/en/portal/dashboard), open the app (here `cmo-post-automation`) > **User authentication settings**.
+2. **App permissions**: **Read and write**. **Type of App**: **Web App, Automated App or Bot** (confidential client).
+3. **Callback URI / Redirect URL**: `https://<your-app>.vercel.app/api/x/callback`, exactly. If you connect from another domain (a custom domain, localhost), add that callback too, or set `X_REDIRECT_URI` to the one registered. **Website URL**: your app URL.
+4. **Keys and tokens > OAuth 2.0 Client ID and Client Secret**: put them in Vercel as `X_CLIENT_ID` and `X_CLIENT_SECRET`.
+5. Deploy, open the app, tap **Connect X** and approve. The app asks for `tweet.read tweet.write users.read media.write offline.access`, checks the account is `X_HANDLE`, and stores the tokens in Postgres (`kv` row `x_oauth`, AES-GCM encrypted with a key derived from `SESSION_SECRET`).
+
+Access tokens last about 2 hours. The publisher refreshes them with the refresh token (`offline.access`) 5 minutes before they expire, inside a transaction holding the row lock, so overlapping cron runs refresh once and share the result (X refresh tokens are single use). If X answers 401 the client refreshes and retries once. If the refresh token is revoked, the app marks the account "needs reconnecting", shows **Reconnect X** in the top bar, and scheduled posts wait (nothing is lost, no attempts are used up) until you reconnect. Disconnect in Activity revokes the tokens at X.
+
+On iPhone, if the home-screen app finishes the X sign-in in Safari, that's fine: the callback is matched by its one-time `state` (kept server-side for 10 minutes), not by your session cookie.
+
+Your X API plan must allow posting and media upload. The client ([src/lib/x/client.ts](src/lib/x/client.ts)) uses only v2 endpoints with `Authorization: Bearer <user access token>`:
 
 | What | Endpoint |
 |---|---|
+| Authorize | `https://x.com/i/oauth2/authorize` (PKCE S256) |
+| Tokens | `POST /2/oauth2/token` (code exchange and refresh, HTTP Basic client auth), `POST /2/oauth2/revoke` |
+| Who connected | `GET /2/users/me` |
 | Post, quote, reply | `POST /2/tweets` with `text`, `media.media_ids`, `quote_tweet_id`, `reply.in_reply_to_tweet_id` |
 | Media upload (images, GIFs, video) | `POST /2/media/upload/initialize`, `POST /2/media/upload/{id}/append` (4 MB chunks), `POST /2/media/upload/{id}/finalize` |
 | Video processing | `GET /2/media/upload?command=STATUS&media_id=...`, polled until `succeeded` |
@@ -151,7 +161,7 @@ npm test            # unit + integration tests on an in-memory Postgres (PGlite)
 npm run build
 ```
 
-The tests cover the hot-hours scheduler (including DST), OAuth 1.0a signing against X's documented example, the X client (chunked upload, STATUS polling, error classes), the publisher's duplicate guards (overlapping runs, undo races, unknown outcomes, threads resuming), and the feed semantics. [tests/e2e/ui.mjs](tests/e2e/ui.mjs) drives the running app in a headless browser on phone and desktop sizes; start it with `X_DRY_RUN=true` first.
+The tests cover the hot-hours scheduler (including DST), the OAuth 2.0 flow (PKCE against RFC 7636's example, code exchange, rotating refresh, concurrent refresh, revoked tokens), the X client (chunked upload, STATUS polling, error classes), the publisher's duplicate guards (overlapping runs, undo races, unknown outcomes, threads resuming), and the feed semantics. [tests/e2e/ui.mjs](tests/e2e/ui.mjs) drives the running app in a headless browser on phone and desktop sizes; start it with `X_DRY_RUN=true` first.
 
 ## Analytics
 
