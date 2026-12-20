@@ -1,5 +1,5 @@
 // X API v2 client for posting: chunked media upload (initialize / append / finalize / STATUS) and POST /2/tweets,
-// authenticated with an OAuth 2.0 user access token (scopes tweet.write, media.write). See README "X API setup".
+// authenticated with an OAuth 2.0 user access token (scopes tweet.write, media). See README "X API setup".
 import { randomUUID } from 'node:crypto';
 
 export type MediaCategory = 'tweet_image' | 'tweet_gif' | 'tweet_video';
@@ -79,7 +79,7 @@ export function createXClient(o: XClientOptions): XApi {
     let json: any = null; try { json = text ? JSON.parse(text) : null; } catch {}
     if (res.ok) return json;
     if (res.status === 401) throw new XApiError(`X rejected the access token (401): ${json?.detail || json?.title || 'unauthorized'}. Connect X again if this repeats.`, 'definite', 401, undefined, json);
-    if (res.status === 403 && /media/.test(path)) throw new XApiError(`X refused the media upload (403): ${json?.detail || json?.title || 'forbidden'}. The connection needs the media.write scope: tap Connect X again.`, 'definite', 403, undefined, json);
+    if (res.status === 403 && /media/.test(path)) throw new XApiError(`X refused the media upload (403): ${json?.detail || json?.title || 'forbidden'}. The connection needs the media scope: tap Reconnect X.`, 'definite', 403, undefined, json);
     const detail = json?.detail || json?.errors?.[0]?.message || json?.title || text.slice(0, 200) || res.statusText;
     if (res.status === 429) {
       const reset = Number(res.headers.get('x-rate-limit-reset'));

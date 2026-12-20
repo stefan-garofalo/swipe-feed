@@ -7,7 +7,7 @@ import { ConfigError, type DB } from '../db';
 import { kv } from '../db/schema';
 import { now, nowMs } from '../clock';
 import { env } from '../env';
-import { refreshTokens, XOAuthError, type ClientCreds, type OAuthHttp, type TokenSet } from './oauth2';
+import { hasMediaUploadScope, refreshTokens, XOAuthError, type ClientCreds, type OAuthHttp, type TokenSet } from './oauth2';
 
 export const TOKEN_KEY = 'x_oauth';
 const PKCE_PREFIX = 'x_pkce:';
@@ -59,11 +59,11 @@ export async function saveConnection(db: DB, t: TokenSet, me: { id: string; user
 export async function connectionStatus(db: DB) {
   const [r] = await db.select().from(kv).where(eq(kv.k, TOKEN_KEY));
   const v = r?.v as Stored | undefined;
-  const scopes = v?.scope ? v.scope.split(' ') : [];
+  const scopes = v?.scope ? v.scope.split(/\s+/).filter(Boolean) : [];
   return {
     configured: !!clientCreds(), dryRun: env.dryRun,
     connected: !!v && !v.needsReconnect, username: v?.username ?? null, needsReconnect: v?.needsReconnect ?? null,
-    expiresAt: v ? new Date(v.expiresAt).toISOString() : null, scopes, canUploadMedia: scopes.includes('media.write'), canRefresh: !!v?.refresh,
+    expiresAt: v ? new Date(v.expiresAt).toISOString() : null, scopes, canUploadMedia: hasMediaUploadScope(scopes), canRefresh: !!v?.refresh,
   };
 }
 export type XStatus = Awaited<ReturnType<typeof connectionStatus>>;

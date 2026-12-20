@@ -1,7 +1,7 @@
 // The Connect X flow, shared by /api/x/connect and /api/x/callback.
 import type { DB } from '../db';
 import { env } from '../env';
-import { authorizeUrl, exchangeCode, getMe, newState, pkcePair, type OAuthHttp } from './oauth2';
+import { authorizeUrl, exchangeCode, getMe, hasMediaUploadScope, newState, pkcePair, type OAuthHttp } from './oauth2';
 import { clientCreds, saveConnection, savePending, takePending } from './token-store';
 
 /** This deployment's public origin as the browser sees it. */
@@ -34,7 +34,9 @@ export async function finishConnect(db: DB, q: URLSearchParams, http?: OAuthHttp
   const me = await getMe(tokens.accessToken, http);
   const want = env.xHandle;
   if (want && me.username.toLowerCase() !== want.toLowerCase()) return { error: `You signed in to X as @${me.username}, but X_HANDLE is @${want}. Sign in as @${want} and connect again.` };
-  if (!tokens.scope.split(' ').includes('tweet.write')) return { error: 'X did not grant tweet.write. Check the app permissions are Read and write, then connect again.' };
+  const granted = tokens.scope.split(/\s+/).filter(Boolean);
+  if (!granted.includes('tweet.write')) return { error: 'X did not grant tweet.write. Check the app permissions are Read and write, then connect again.' };
+  if (!hasMediaUploadScope(granted)) return { error: 'X did not grant the media scope. Image and video uploads need it: check the app permissions, then tap Reconnect X.' };
   await saveConnection(db, tokens, me);
   return { username: me.username };
 }

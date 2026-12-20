@@ -52,21 +52,23 @@ export function startFeed(): () => void {
   let XS: Record<string, any> | null = null;
   function showX(x: Record<string, any>) {
     XS = x;
-    const need = !x.connected && (!x.dryRun || !!x.needsReconnect);
+    const needMedia = !!x.connected && !x.canUploadMedia;
+    const need = (!x.connected && (!x.dryRun || !!x.needsReconnect)) || needMedia;
     $('#bX').hidden = !need; $('#bX').classList.toggle('need', need);
-    $('#bX').textContent = x.needsReconnect ? 'Reconnect X' : 'Connect X';
+    $('#bX').textContent = (x.needsReconnect || needMedia) ? 'Reconnect X' : 'Connect X';
     const who = $('#xWho');
-    who.textContent = x.connected ? `Connected as @${x.username}${x.canUploadMedia ? '' : ' · no media.write: reconnect to post media'}`
+    who.textContent = x.connected
+      ? (x.canUploadMedia ? `Connected as @${x.username}` : `Connected as @${x.username} · no media upload: tap Reconnect X`)
       : x.needsReconnect ? `@${x.username || '?'} needs reconnecting` : !x.configured ? 'Not set up: add X_CLIENT_ID and X_CLIENT_SECRET' : x.dryRun ? 'Not connected (dry run: not needed yet)' : 'Not connected';
-    who.classList.toggle('bad', !x.connected && !x.dryRun);
-    $('#xBtn').textContent = x.connected ? 'Disconnect' : x.needsReconnect ? 'Reconnect' : 'Connect';
-    $('#xBtn').classList.toggle('on', !x.connected);
+    who.classList.toggle('bad', (!x.connected && !x.dryRun) || needMedia);
+    $('#xBtn').textContent = needMedia ? 'Reconnect' : x.connected ? 'Disconnect' : x.needsReconnect ? 'Reconnect' : 'Connect';
+    $('#xBtn').classList.toggle('on', !x.connected || needMedia);
     ($('#xBtn') as El).disabled = !x.configured && !x.connected;
   }
   const connectX = () => { if (XS && !XS.configured) return toast('Set X_CLIENT_ID and X_CLIENT_SECRET in Vercel first', null, 5000); location.href = '/api/x/connect'; };
   $('#bX').onclick = connectX;
   $('#xBtn').onclick = async () => {
-    if (!XS?.connected) return connectX();
+    if (!XS?.connected || !XS.canUploadMedia) return connectX();
     if (!confirm(`Disconnect @${XS.username}? Scheduled posts wait until you connect again.`)) return;
     try { const r = await api('/api/x/disconnect', {}); showX(r.x); toast('X disconnected'); } catch (e) { toast((e as Error).message); }
   };
@@ -180,6 +182,7 @@ export function startFeed(): () => void {
     const late = (iso: string | null, min: number) => !!iso && Date.now() - +new Date(iso) > min * 60000;
     if (late(d.dueSince, 20) && (!d.publisher || late(d.publisher.at, 20))) warn.push(`Posts are waiting: the publisher last ran ${d.publisher ? ago(d.publisher.at) : 'never'}. Check the cron job and CRON_SECRET.`);
     if (XS && !XS.dryRun && !XS.connected && d.dueSince) warn.push(XS.needsReconnect ? 'Posts are waiting: X needs reconnecting. Tap Reconnect X.' : 'Posts are waiting: connect your X account. Tap Connect X.');
+    if (XS && XS.connected && !XS.canUploadMedia) warn.push('X is connected without media upload access. Tap Reconnect X so card images can attach.');
     if (late(d.waitingSince, 10) && !d.webhook && (!d.agent || late(d.agent.at, 10))) warn.push(d.agent ? `Your agent last checked in ${ago(d.agent.at)}. Edit and batch requests wait until it's back.` : 'Your agent has not checked in yet. Edit and batch requests wait for it.');
     if ('open' in d || 'failed' in d) { $('#actDot').hidden = !d.open; $('#actDot').classList.toggle('bad', d.failed > 0); }
     if ('dueSince' in d || 'waitingSince' in d) { $('#warn').style.display = warn.length ? 'block' : 'none'; $('#warn').textContent = warn.join(' '); }
