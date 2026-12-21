@@ -1,25 +1,51 @@
 // Owner and agent calls on drafted threads.
 import { v } from "convex/values";
-import { cfgValidator, whenValidator } from "./lib/config";
-import { serverMutation, serverQuery } from "./lib/server";
-import { agentThread, agentThreadGet, agentThreadSplit, threadAction } from "./lib/threads";
+import * as Effect from "effect/Effect";
+import { mutation, query } from "./_generated/server";
+import { cfgValidator } from "./lib/config";
+import { asResult, asServer, runMutation, runQuery } from "./lib/effect/run";
+import { decodeLoose } from "./lib/json";
+import {
+  agentThread,
+  agentThreadGet,
+  agentThreadSplit,
+  threadAction,
+  ThreadBody,
+} from "./lib/threads";
 
-export const act = serverMutation({
-  args: { body: v.any(), cfg: cfgValidator, when: whenValidator },
-  handler: (ctx, { body, cfg, when }) => threadAction(ctx, body ?? {}, cfg, when),
+const decodeThread = decodeLoose(ThreadBody);
+
+export const act = mutation({
+  args: { body: v.any(), cfg: cfgValidator, secret: v.string() },
+  handler: (ctx, { body, cfg, secret }) =>
+    runMutation(
+      ctx,
+      asServer(
+        secret,
+        asResult(Effect.flatMap(decodeThread(body), (fields) => threadAction(fields, cfg))),
+      ),
+    ),
 });
 
-export const put = serverMutation({
-  args: { body: v.any(), cfg: cfgValidator },
-  handler: (ctx, { body, cfg }) => agentThread(ctx, body ?? {}, cfg),
+export const put = mutation({
+  args: { body: v.any(), cfg: cfgValidator, secret: v.string() },
+  handler: (ctx, { body, cfg, secret }) =>
+    runMutation(
+      ctx,
+      asServer(
+        secret,
+        asResult(Effect.flatMap(decodeThread(body), (fields) => agentThread(fields, cfg))),
+      ),
+    ),
 });
 
-export const split = serverMutation({
-  args: { id: v.string() },
-  handler: (ctx, { id }) => agentThreadSplit(ctx, id),
+export const split = mutation({
+  args: { id: v.string(), secret: v.string() },
+  handler: (ctx, { id, secret }) =>
+    runMutation(ctx, asServer(secret, asResult(agentThreadSplit(id)))),
 });
 
-export const get = serverQuery({
-  args: { id: v.string() },
-  handler: (ctx, { id }) => agentThreadGet(ctx, id),
+export const get = query({
+  args: { id: v.string(), secret: v.string() },
+  handler: (ctx, { id, secret }) => runQuery(ctx, asServer(secret, asResult(agentThreadGet(id)))),
 });

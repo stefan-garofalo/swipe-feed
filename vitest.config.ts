@@ -6,6 +6,8 @@ export default defineConfig({
     alias: {
       "@": path.resolve(import.meta.dirname, "src"),
       "@convex": path.resolve(import.meta.dirname, "convex"),
+      // `server-only` throws outside a React Server build; tests import server modules directly.
+      "server-only": path.resolve(import.meta.dirname, "tests/support/server-only.ts"),
     },
   },
   test: {

@@ -3,6 +3,7 @@
     "backend",
     "debug",
     "docs",
+    "effect",
     "frontend",
     "misc",
     "nextjs",
@@ -13,6 +14,7 @@
     "requirements",
     "research",
     "security",
+    "shadcn",
     "subagents",
     "typescript",
     "verification"
@@ -48,7 +50,8 @@
         "maxWarnings": 0,
         "scope": ".",
         "tool": {
-          "package": "oxlint"
+          "package": "oxlint",
+          "typeAwareBackend": "tsrs"
         }
       }
     ],
@@ -58,17 +61,24 @@
     "version": 1
   },
   "requiredDevDependencies": [
+    "@effect/eslint-plugin",
+    "@effect/tsgo",
     "@oxlint/plugins",
     "@punks/lints",
+    "@typescript-eslint/utils",
     "eslint",
     "eslint-plugin-jest",
     "eslint-plugin-react-you-might-not-need-an-effect",
     "oxfmt",
     "oxlint",
+    "tsrs",
     "ultracite"
   ],
   "selectedAssetIds": [
     "bun-test-core",
+    "effect-edge",
+    "effect-no-barrel-imports",
+    "effect-tsgo-recommended",
     "next-core",
     "next-leafmost-suspense",
     "punks-anti-slop-transition",
@@ -83,6 +93,9 @@
   "selectedAssetsByScope": {
     ".": [
       "bun-test-core",
+      "effect-edge",
+      "effect-no-barrel-imports",
+      "effect-tsgo-recommended",
       "next-core",
       "next-leafmost-suspense",
       "react-core",

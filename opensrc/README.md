@@ -8,5 +8,6 @@ Use these cards before inspecting package internals. Prefer official docs first,
 
 ## Guides
 
+- [Effect Source Guide](./effect.md)
 - [Next.js Source Guide](./nextjs.md)
 - [React Source Guide](./react.md)

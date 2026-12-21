@@ -1,39 +1,49 @@
 // Rejection reasons: the owner adds them from the phone, the agent lists `open` ones and settles them.
 import { v } from "convex/values";
+import * as Effect from "effect/Effect";
+import { mutation, query } from "./_generated/server";
 import { cfgValidator } from "./lib/config";
-import { emit, pieceOf } from "./lib/events";
-import { listRejections, saveRejection, settleRejections } from "./lib/rejections";
-import { serverMutation, serverQuery } from "./lib/server";
+import { asResult, asServer, runMutation, runQuery } from "./lib/effect/run";
+import { decodeLoose } from "./lib/json";
+import {
+  listRejections,
+  SaveBody,
+  saveAndAnnounce,
+  SettleBody,
+  settleRejections,
+} from "./lib/rejections";
 
-export const save = serverMutation({
-  args: { body: v.any(), cfg: cfgValidator },
-  handler: async (ctx, { body, cfg }) => {
-    const result = await saveRejection(ctx, body ?? {});
-    if ("error" in result) {
-      return result;
-    }
-    // The skip itself was already announced; this tells the agent the reason that came with it.
-    await emit(
+const decodeSave = decodeLoose(SaveBody);
+const decodeSettle = decodeLoose(SettleBody);
+
+export const save = mutation({
+  args: { body: v.any(), cfg: cfgValidator, secret: v.string() },
+  handler: (ctx, { body, cfg, secret }) =>
+    runMutation(
       ctx,
-      "piece_rejected",
-      pieceOf(result.item),
-      { reason: result.rejection?.reason, status: "open" },
-      cfg.appUrl,
-    );
-    return { ok: true as const, rejection: result.rejection };
-  },
+      asServer(
+        secret,
+        asResult(Effect.flatMap(decodeSave(body), (fields) => saveAndAnnounce(fields, cfg))),
+      ),
+    ),
 });
 
-export const list = serverQuery({
+export const list = query({
   args: {
     limit: v.optional(v.string()),
     offset: v.optional(v.string()),
+    secret: v.string(),
     status: v.optional(v.string()),
   },
-  handler: (ctx, args) => listRejections(ctx, args),
+  handler: (ctx, { secret, ...args }) =>
+    runQuery(ctx, asServer(secret, asResult(listRejections(args)))),
 });
 
-export const settle = serverMutation({
-  args: { body: v.any() },
-  handler: (ctx, { body }) => settleRejections(ctx, body ?? {}),
+export const settle = mutation({
+  args: { body: v.any(), secret: v.string() },
+  handler: (ctx, { body, secret }) =>
+    runMutation(
+      ctx,
+      asServer(secret, asResult(Effect.flatMap(decodeSettle(body), settleRejections))),
+    ),
 });

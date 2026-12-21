@@ -1,101 +1,71 @@
-import { setTimeout as wait } from "node:timers/promises";
+import * as Effect from "effect/Effect";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { Backend } from "@/lib/backend";
-import { decide, feed, upsertItems } from "@/lib/feed/items";
-import { requestAction } from "@/lib/feed/requests";
-import { threadAction } from "@/lib/feed/threads";
-import type { JsonRecord } from "@/lib/json";
-import { publishDue, sweepStale } from "@/lib/publish/publisher";
-import type { PublishDeps } from "@/lib/publish/publisher";
-import { createDryRunClient, XApiError } from "@/lib/x/client";
-import type { CreateTweet, XApi } from "@/lib/x/client";
-import { addMedia, body, clock, must, requestRow, rome, rows, testBackend } from "./helpers";
-import type { TestConvex } from "./helpers";
+import { api } from "../convex/_generated/api";
+import type { Json } from "../convex/lib/json";
+import { followUp, followUpResult } from "@/server/features/publish/follow-up";
+import { publishDue, sweepStale } from "@/server/features/publish/publisher";
+import { followUpRoute } from "@/server/features/publish/routes";
+import type { BlobStore } from "@/server/integrations/blob/store";
+import type { XApi } from "@/server/integrations/x/client";
+import { BackgroundQueue } from "@/server/platform/effect/background-queue";
+import type { PublishDue } from "@/server/features/publish/publisher";
+import { layerDryRun } from "@/server/integrations/x/client";
+import { XApiError } from "@/server/integrations/x/errors";
+import { AGENT_TOKEN, fakeServer, SERVER_SECRET, testApp } from "./support/app";
+import type { TestApp, TestConvex, TestServices } from "./support/app";
+import { addMedia, clock, rome, rows } from "./support/convex";
+import {
+  answer,
+  cards,
+  decide,
+  fakeX,
+  must,
+  requestAction,
+  requestIdOf,
+  requestRow,
+  runPublishing,
+  threadAct,
+} from "./support/publish";
+import type { FakeX } from "./support/publish";
+import { ownerRequest } from "./support/push";
+import { instantSleeps, jsonBody } from "./support/x";
 
-interface FakeX extends XApi {
-  posts: CreateTweet[];
-  uploads: string[];
-  fail: Error[];
-  failUpload: Error[];
-  delayMs: number;
-  onPost?: () => Promise<void> | void;
-}
-
-const fakeX = (): FakeX => {
-  let uploaded = 0;
-  const x: FakeX = {
-    async createTweet(tweet) {
-      if (x.delayMs) {
-        await wait(x.delayMs);
-      }
-      await x.onPost?.();
-      const failure = x.fail.shift();
-      if (failure) {
-        throw failure;
-      }
-      x.posts.push(tweet);
-      return { id: String(9000 + x.posts.length), text: tweet.text };
-    },
-    delayMs: 0,
-    dryRun: false,
-    fail: [],
-    failUpload: [],
-    posts: [],
-    uploadMedia(_data, contentType) {
-      const failure = x.failUpload.shift();
-      if (failure) {
-        return Promise.reject(failure);
-      }
-      x.uploads.push(contentType);
-      uploaded += 1;
-      return Promise.resolve(`media${uploaded}`);
-    },
-    uploads: [],
-    waitMedia() {
-      return Promise.resolve(true);
-    },
-  };
-  return x;
-};
-
-let db: Backend;
-let deps: PublishDeps;
+let app: TestApp;
 let t: TestConvex;
 let x: FakeX;
 
-const readMedia = (key: string) =>
-  Promise.resolve({
-    contentType: key.endsWith(".mp4") ? "video/mp4" : "image/png",
-    data: new Uint8Array([1, 2, 3]),
-  });
-
 const seed = async (n = 3) => {
   await addMedia(t, ...Array.from({ length: n }, (_, k) => `m/p${k + 1}.png`));
-  const r = await upsertItems(
-    db,
-    Array.from({ length: n }, (_, k) => ({
-      alts: [`Alt ${k + 1}`],
-      aspect: 1,
-      batch: "b1",
-      caption: `Caption ${k + 1}`,
-      id: `p${k + 1}`,
-      kind: "still",
-      media: `m/p${k + 1}.png`,
-      num: k + 1,
-      title: `Piece ${k + 1}`,
-      version: 1,
-    })),
+  const result = answer(
+    await t.mutation(api.feed.upsert, {
+      items: Array.from({ length: n }, (_, k) => ({
+        alts: [`Alt ${k + 1}`],
+        aspect: 1,
+        batch: "b1",
+        caption: `Caption ${k + 1}`,
+        id: `p${k + 1}`,
+        kind: "still",
+        media: `m/p${k + 1}.png`,
+        num: k + 1,
+        title: `Piece ${k + 1}`,
+        version: 1,
+      })),
+      secret: SERVER_SECRET,
+    }),
   );
-  expect(r.status).toBe(200);
+  expect(result.status).toBe(200);
 };
 
 /** Convex time only moves forward, so a test that starts earlier than beforeEach gets a fresh deployment at that time. */
 const startAt = async (at: number) => {
   clock.set(at);
-  ({ backend: db, t } = testBackend());
-  deps = { ...deps, backend: db };
+  app = testApp();
+  ({ t } = app);
   await seed();
 };
+
+const publish = (options?: PublishDue) => runPublishing(app, x.layer)(publishDue(options));
+const sweep = () => runPublishing(app, x.layer)(sweepStale);
 
 const req = async (id: string) => must(await requestRow(t, id), `no request ${id}`);
 const decisionOf = async (itemId: string) => {
@@ -112,58 +82,55 @@ const threadOf = async (id: string) => {
     `no thread ${id}`,
   );
 };
-const post = async (id: string, extra: JsonRecord = {}) =>
-  body(
-    await decide(db, { action: "post", caption: `Caption for ${id}`, id, when: "now", ...extra }),
-  );
-const due = () => clock.advance(31_000);
+const post = (id: string, extra: Readonly<Record<string, Json>> = {}) =>
+  decide(t, { action: "post", caption: `Caption for ${id}`, id, when: "now", ...extra });
+const due = () => {
+  clock.advance(31_000);
+};
 /** The outcome of the first request a publish run handled. */
-const outcomeOf = async (run: ReturnType<typeof publishDue>) => {
+const outcomeOf = async (run: ReturnType<typeof publish>) => {
   const [first] = await run;
   return first?.outcome;
 };
-const cancel = (id: string) => requestAction(db, { action: "cancel", id });
-const retry = (id: string) => requestAction(db, { action: "retry", id });
+const cancel = (id: string) => requestAction(t, "cancel", id);
+const retry = (id: string) => requestAction(t, "retry", id);
 
 /** Post now, wait out the hold and run the publisher once. */
 const postNowAndPublish = async () => {
   const r = await post("p1");
   due();
-  await publishDue(deps);
-  return r;
+  await publish();
+  return requestIdOf(r);
 };
 
 /** Post now, then the X call ends in an unknown outcome (the post may be on X). */
 const failWithUnknownOutcome = async () => {
   const r = await post("p1");
   due();
-  x.fail = [new XApiError("X API POST /2/tweets: socket hang up", "unknown")];
-  await publishDue(deps);
-  return r;
+  x.fail = [new XApiError({ kind: "unknown", message: "X API POST /2/tweets: socket hang up" })];
+  await publish();
+  return requestIdOf(r);
 };
 
 /** A different request with the same caption as p1, published once its hold is over. */
 const repostSameCaption = async () => {
   const again = await post("p2", { caption: "Caption for p1" });
   clock.advance(31_000);
-  await publishDue(deps);
-  return again;
+  await publish();
+  return requestIdOf(again);
 };
 
 /** A three-part thread from p1, a text-only part and p2, sent with Post now. */
 const makeThread = async () => {
-  const m = await body(await threadAction(db, { action: "make", itemIds: ["p1", "p2"] }));
+  const made = await threadAct(t, { action: "make", itemIds: ["p1", "p2"] });
+  const tid = must(made.thread, "no thread made").threadId;
   const parts = [
     { itemId: "p1", text: "one" },
     { itemId: null, text: "two (text only)" },
     { itemId: "p2", text: "three" },
   ];
-  const p = await body(
-    await threadAction(db, { action: "post", id: m.thread.threadId, parts, when: "now" }),
-  );
-  const rid: string = p.requestId;
-  const tid: string = m.thread.threadId;
-  return { rid, tid };
+  const posted = await threadAct(t, { action: "post", id: tid, parts, when: "now" });
+  return { rid: requestIdOf(posted), tid };
 };
 
 /**
@@ -171,37 +138,45 @@ const makeThread = async () => {
  * uploads (stops the rest), then puts the fake X back.
  */
 const cancelBetweenParts = async (rid: string) => {
-  const origPost = x.createTweet;
   let refused = 0;
-  x.createTweet = async (tweet) => {
+  let stop: ReturnType<typeof answer> | null = null;
+  x.beforePost = async (tweet) => {
     if (tweet.text === "one") {
-      const answer = await cancel(rid);
-      refused = answer.status;
+      const answered = await cancel(rid);
+      refused = answered.status;
     }
-    return origPost(tweet);
   };
-  let stop: JsonRecord | null = null;
-  let uploads = 0;
-  const origUp = x.uploadMedia;
-  x.uploadMedia = async (data, contentType) => {
-    uploads += 1;
-    if (uploads === 2) {
-      stop = await body(await cancel(rid));
+  x.beforeUpload = async (count) => {
+    if (count === 2) {
+      stop = await cancel(rid);
     }
-    return origUp(data, contentType);
   };
-  const outcome = await outcomeOf(publishDue(deps));
-  x.createTweet = origPost;
-  x.uploadMedia = origUp;
+  const outcome = await outcomeOf(publish());
+  delete x.beforePost;
+  delete x.beforeUpload;
   return { outcome, refused, stop };
 };
+
+/** Schedules the work, then runs it the way next/server after() would, with the hold's sleep returning at once. */
+const followAndDrain = <A, E>(schedule: Effect.Effect<A, E, BlobStore | TestServices | XApi>) =>
+  runPublishing(
+    app,
+    x.layer,
+  )(
+    Effect.gen(function* () {
+      const value = yield* schedule;
+      const queue = yield* BackgroundQueue;
+      const drained = yield* queue.drain;
+      return { drained, value };
+    }).pipe(Effect.provide(instantSleeps)),
+  );
 
 describe("publisher", () => {
   beforeEach(async () => {
     clock.set(rome("2026-12-21", "15:10"));
-    ({ backend: db, t } = testBackend());
+    app = testApp();
+    ({ t } = app);
     x = fakeX();
-    deps = { backend: db, handle: "stefangarofalo", readMedia, x };
     await seed();
   });
 
@@ -215,21 +190,19 @@ describe("publisher", () => {
       const r = await post("p1");
       expect(r.when).toBe("now");
       // Still inside the 30 s hold.
-      await expect(publishDue(deps)).resolves.toStrictEqual([]);
+      await expect(publish()).resolves.toStrictEqual([]);
       due();
-      await expect(publishDue(deps)).resolves.toStrictEqual([
-        { id: r.requestId, outcome: "posted" },
-      ]);
+      await expect(publish()).resolves.toStrictEqual([{ id: requestIdOf(r), outcome: "posted" }]);
       expect(x.posts).toStrictEqual([
         { mediaIds: ["media1"], quoteTweetId: null, text: "Caption for p1" },
       ]);
       // Nothing left.
-      await expect(publishDue(deps)).resolves.toStrictEqual([]);
+      await expect(publish()).resolves.toStrictEqual([]);
     });
 
     it("Post now records the link on the request and the decision", async () => {
-      const r = await postNowAndPublish();
-      const q = await req(r.requestId);
+      const rid = await postNowAndPublish();
+      const q = await req(rid);
       expect(q).toMatchObject({ status: "posted", xMediaIds: ["media1"], xTweetId: "9001" });
       expect(q.postedAt).toBeTruthy();
       await expect(decisionOf("p1")).resolves.toMatchObject({
@@ -241,7 +214,7 @@ describe("publisher", () => {
     it("a quote post sends quote_tweet_id from the link", async () => {
       await post("p1", { quoteUrl: "https://x.com/EffectTS_/status/1868000000000000001" });
       due();
-      await publishDue(deps);
+      await publish();
       expect(x.posts[0]?.quoteTweetId).toBe("1868000000000000001");
     });
 
@@ -249,7 +222,7 @@ describe("publisher", () => {
       await post("p1");
       due();
       x.delayMs = 30;
-      const [a, b] = await Promise.all([publishDue(deps), publishDue(deps)]);
+      const [a, b] = await Promise.all([publish(), publish()]);
       expect([...a, ...b].filter((o) => o.outcome === "posted")).toHaveLength(1);
       expect(x.posts).toHaveLength(1);
     });
@@ -257,134 +230,141 @@ describe("publisher", () => {
     it("a retried POST from the phone (same key or same caption) does not queue a second post", async () => {
       const a = await post("p1", { key: "abcdefgh-1234" });
       const b = await post("p1", { key: "abcdefgh-1234" });
-      expect(b).toMatchObject({ duplicate: true, requestId: a.requestId });
+      expect(b).toMatchObject({ duplicate: true, requestId: requestIdOf(a) });
       const c = await post("p1");
       expect(c).toMatchObject({ duplicate: true });
       await expect(rows(t, "requests")).resolves.toHaveLength(1);
     });
 
     it("Undo before the API call cancels it and keeps your caption on the draft", async () => {
-      const r = await post("p1", { caption: "My own words" });
-      const canceled = await cancel(r.requestId);
+      const rid = requestIdOf(await post("p1", { caption: "My own words" }));
+      const canceled = await cancel(rid);
       expect(canceled.status).toBe(200);
       due();
-      await publishDue(deps);
+      await publish();
       expect(x.posts).toHaveLength(0);
-      await expect(req(r.requestId)).resolves.toMatchObject({ status: "canceled" });
+      await expect(req(rid)).resolves.toMatchObject({ status: "canceled" });
       const items = await rows(t, "items");
       expect(items.find((i) => i.id === "p1")).toMatchObject({ caption: "My own words" });
-      const cards = await feed(db);
-      expect(cards.some((i) => i.id === "p1")).toBeTruthy();
+      const feed = await cards(t);
+      expect(feed.some((card) => card.id === "p1")).toBeTruthy();
     });
 
     it("Undo while media uploads stops it at the commit point; Undo during the API call is refused", async () => {
-      const r = await post("p1");
+      const rid = requestIdOf(await post("p1"));
       due();
       // The cancel lands after the claim, before the commit.
-      x.fail = [];
-      const orig = x.uploadMedia;
-      x.uploadMedia = async (data, contentType) => {
-        await cancel(r.requestId);
-        return orig(data, contentType);
+      x.beforeUpload = async () => {
+        await cancel(rid);
       };
-      await expect(outcomeOf(publishDue(deps))).resolves.toBe("canceled");
+      await expect(outcomeOf(publish())).resolves.toBe("canceled");
       expect(x.posts).toHaveLength(0);
+      delete x.beforeUpload;
 
-      const r2 = await post("p2");
+      const rid2 = requestIdOf(await post("p2"));
       due();
       let refused: number | null = null;
-      x.onPost = async () => {
-        const answer = await cancel(r2.requestId);
-        refused = answer.status;
+      x.beforePost = async () => {
+        const answered = await cancel(rid2);
+        refused = answered.status;
       };
-      await publishDue(deps);
+      await publish();
       expect(refused).toBe(409);
-      await expect(req(r2.requestId)).resolves.toMatchObject({ status: "posted" });
+      await expect(req(rid2)).resolves.toMatchObject({ status: "posted" });
     });
 
     it("an unknown outcome is never retried by the cron, and blocks the same caption", async () => {
-      const r = await failWithUnknownOutcome();
-      await expect(req(r.requestId)).resolves.toMatchObject({
-        result: expect.stringMatching(/Check X before retrying/u),
-        status: "failed",
-      });
+      const rid = await failWithUnknownOutcome();
+      const failed = await req(rid);
+      expect(failed.status).toBe("failed");
+      expect(failed.result).toMatch(/Check X before retrying/u);
       clock.advance(3 * 3600e3);
-      await publishDue(deps);
+      await publish();
       expect(x.posts).toHaveLength(0);
       const [led] = await rows(t, "xPosts");
       expect(led?.status).toBe("unknown");
       // A different request with the same caption is blocked too.
       const again = await repostSameCaption();
-      await expect(req(again.requestId)).resolves.toMatchObject({
-        result: expect.stringMatching(/may already be on X/u),
-      });
+      const blocked = await req(again);
+      expect(blocked.result).toMatch(/may already be on X/u);
     });
 
     it("an unknown outcome is sent by your Retry", async () => {
-      const r = await failWithUnknownOutcome();
+      const rid = await failWithUnknownOutcome();
       clock.advance(3 * 3600e3);
-      await publishDue(deps);
+      await publish();
       await repostSameCaption();
-      const retried = await retry(r.requestId);
+      const retried = await retry(rid);
       expect(retried.status).toBe(200);
-      await publishDue(deps);
-      await expect(req(r.requestId)).resolves.toMatchObject({ status: "posted" });
+      await publish();
+      await expect(req(rid)).resolves.toMatchObject({ status: "posted" });
       expect(x.posts).toHaveLength(1);
     });
 
     it("transient errors before anything was sent retry with backoff; X refusing the post fails it", async () => {
-      const r = await post("p1");
+      const rid = requestIdOf(await post("p1"));
       due();
       x.failUpload = [
-        new XApiError("X API POST /2/media/upload/initialize: ECONNRESET", "definite"),
+        new XApiError({
+          kind: "definite",
+          message: "X API POST /2/media/upload/initialize: ECONNRESET",
+        }),
       ];
-      await expect(outcomeOf(publishDue(deps))).resolves.toBe("retry");
-      await expect(req(r.requestId)).resolves.toMatchObject({
-        result: expect.stringMatching(/retrying at/u),
-        runAt: Date.now() + 2 * 60_000,
-        status: "queued",
-      });
+      await expect(outcomeOf(publish())).resolves.toBe("retry");
+      const waiting = await req(rid);
+      expect({
+        retrying: /retrying at/u.test(waiting.result ?? ""),
+        runAt: waiting.runAt,
+        status: waiting.status,
+      }).toStrictEqual({ retrying: true, runAt: Date.now() + 2 * 60_000, status: "queued" });
       clock.advance(2 * 60_000 + 1);
       x.fail = [
-        new XApiError(
-          "X API 403: You are not allowed to create a Tweet with duplicate content.",
-          "definite",
-          403,
-        ),
+        new XApiError({
+          kind: "definite",
+          message: "X API 403: You are not allowed to create a Tweet with duplicate content.",
+          status: 403,
+        }),
       ];
-      await expect(outcomeOf(publishDue(deps))).resolves.toBe("failed");
-      const q = await req(r.requestId);
+      await expect(outcomeOf(publish())).resolves.toBe("failed");
+      const q = await req(rid);
       expect(q.result).toMatch(/duplicate content/u);
       // X refused it: no ledger entry blocks a fixed retry.
       await expect(rows(t, "xPosts")).resolves.toHaveLength(0);
     });
 
     it("a rate limit waits until X says it resets", async () => {
-      const r = await post("p1");
+      const rid = requestIdOf(await post("p1"));
       due();
       const reset = Date.now() + 7 * 60_000;
-      x.fail = [new XApiError("X rate limit", "rate_limited", 429, reset)];
-      await publishDue(deps);
-      const q = await req(r.requestId);
+      x.fail = [
+        new XApiError({
+          kind: "rate_limited",
+          message: "X rate limit",
+          retryAt: reset,
+          status: 429,
+        }),
+      ];
+      await publish();
+      const q = await req(rid);
       expect(q.runAt).toBe(reset);
     });
 
     it("the same caption from another request in 14 days is recorded, not posted again", async () => {
       await post("p1");
       due();
-      await publishDue(deps);
-      const b = await post("p2", { caption: "Caption  for P1 " });
+      await publish();
+      const rid = requestIdOf(await post("p2", { caption: "Caption  for P1 " }));
       clock.advance(31_000);
-      await publishDue(deps);
-      const q = await req(b.requestId);
+      await publish();
+      const q = await req(rid);
       expect(q.status).toBe("posted");
       expect(q.result).toMatch(/already posted/u);
       expect(x.posts).toHaveLength(1);
     });
 
     it("a run that died mid-call is failed for you to check; one that died before is retried", async () => {
-      const a = await post("p1");
-      const b = await post("p2", { caption: "other" });
+      const a = requestIdOf(await post("p1"));
+      const b = requestIdOf(await post("p2", { caption: "other" }));
       due();
       // Simulate: a claimed and committed (pending ledger), b only claimed, then the function was killed.
       await t.run(async (ctx) => {
@@ -399,41 +379,41 @@ describe("publisher", () => {
           );
           await ctx.db.patch(row._id, { claimedAt: at, lockToken: "dead", status });
         };
-        await Promise.all([killMidRun(a.requestId, "posting"), killMidRun(b.requestId, "claimed")]);
+        await Promise.all([killMidRun(a, "posting"), killMidRun(b, "claimed")]);
         await ctx.db.insert("xPosts", {
           captionHash: "h",
           createdAt: at,
           dry: false,
           id: "x1",
           partIndex: 0,
-          requestId: a.requestId,
+          requestId: a,
           status: "pending",
           updatedAt: at,
         });
       });
       clock.advance(11 * 60_000);
-      await expect(sweepStale(deps)).resolves.toBe(2);
-      await expect(req(a.requestId)).resolves.toMatchObject({ status: "failed" });
-      await expect(req(b.requestId)).resolves.toMatchObject({ status: "queued" });
-      await publishDue(deps);
+      await expect(sweep()).resolves.toBe(2);
+      await expect(req(a)).resolves.toMatchObject({ status: "failed" });
+      await expect(req(b)).resolves.toMatchObject({ status: "queued" });
+      await publish();
       expect(x.posts.map((p) => p.text)).toStrictEqual(["other"]);
     });
 
     it("dry run goes all the way through without links, and never blocks the real post", async () => {
-      const dry = { ...deps, x: createDryRunClient() };
-      const r = await post("p1");
+      const rid = requestIdOf(await post("p1"));
       due();
-      await publishDue(dry);
-      await expect(req(r.requestId)).resolves.toMatchObject({
-        result: expect.stringMatching(/Dry run/u),
-        status: "posted",
-        xTweetId: expect.stringMatching(/^dry-/u),
-      });
+      await runPublishing(app, layerDryRun)(publishDue());
+      const dry = await req(rid);
       const d = await decisionOf("p1");
-      expect(d.tweetUrl).toBeNull();
+      expect({
+        dryResult: /Dry run/u.test(dry.result ?? ""),
+        dryTweet: (dry.xTweetId ?? "").startsWith("dry-"),
+        status: dry.status,
+        tweetUrl: d.tweetUrl,
+      }).toStrictEqual({ dryResult: true, dryTweet: true, status: "posted", tweetUrl: null });
       const real = await repostSameCaption();
       expect(x.posts).toHaveLength(1);
-      await expect(req(real.requestId)).resolves.toMatchObject({ result: "posted" });
+      await expect(req(real)).resolves.toMatchObject({ result: "posted" });
     });
   });
 
@@ -455,15 +435,15 @@ describe("publisher", () => {
     it("an auto post moves on if something went out too recently", async () => {
       await startAt(rome("2026-12-21", "14:00"));
       // Lands at 15:00.
-      const a = await post("p1", { when: "auto" });
+      const a = requestIdOf(await post("p1", { when: "auto" }));
       clock.set(rome("2026-12-21", "14:40"));
       await post("p2", { caption: "right now", when: "now" });
       clock.advance(31_000);
       // The "now" post goes out at 14:40.
-      await publishDue(deps);
+      await publish();
       clock.set(rome("2026-12-21", "15:00"));
-      await publishDue(deps);
-      const q = await req(a.requestId);
+      await publish();
+      const q = await req(a);
       expect(q.status).toBe("queued");
       expect(q.result).toMatch(/Moved to the next hot-hours slot/u);
       expect(new Date(must(q.runAt, "no runAt")).toISOString()).toBe(
@@ -474,10 +454,10 @@ describe("publisher", () => {
 
     it("an auto post found long after its slot at night waits for tomorrow", async () => {
       await startAt(rome("2026-12-21", "14:00"));
-      const a = await post("p1", { when: "auto" });
+      const a = requestIdOf(await post("p1", { when: "auto" }));
       clock.set(rome("2026-12-21", "22:00"));
-      await publishDue(deps);
-      const q = await req(a.requestId);
+      await publish();
+      const q = await req(a);
       expect(new Date(must(q.runAt, "no runAt")).toISOString()).toBe(
         new Date(rome("2026-12-22", "15:00")).toISOString(),
       );
@@ -494,7 +474,7 @@ describe("publisher", () => {
     it("posts each part as a reply to the one before", async () => {
       const { tid, rid } = await makeThread();
       due();
-      await expect(outcomeOf(publishDue(deps))).resolves.toBe("posted");
+      await expect(outcomeOf(publish())).resolves.toBe("posted");
       expect(x.posts).toStrictEqual([
         { inReplyTo: null, mediaIds: ["media1"], text: "one" },
         { inReplyTo: "9001", mediaIds: [], text: "two (text only)" },
@@ -507,11 +487,11 @@ describe("publisher", () => {
       });
       await expect(req(rid)).resolves.toMatchObject({ xTweetId: "9001" });
       // The pieces keep their own cards.
-      const cards = await feed(db);
+      const feed = await cards(t);
       expect(
-        cards
-          .filter((i) => !("thread" in i))
-          .map((i) => i.id)
+        feed
+          .filter((card) => !("thread" in card))
+          .map((card) => card.id)
           .toSorted(),
       ).toStrictEqual(["p1", "p2", "p3"]);
     });
@@ -520,22 +500,16 @@ describe("publisher", () => {
       const { rid } = await makeThread();
       due();
       // Fail the second upload (part 3's media); parts 1 and 2 go out first.
-      let uploads = 0;
-      const orig = x.uploadMedia;
-      x.fail = [];
-      x.uploadMedia = (data, contentType) => {
-        uploads += 1;
-        if (uploads === 2) {
-          return Promise.reject(new XApiError("X API 503: upload", "definite", 503));
-        }
-        return orig(data, contentType);
+      x.failUploadCall = {
+        call: 2,
+        failure: new XApiError({ kind: "definite", message: "X API 503: upload", status: 503 }),
       };
-      await expect(outcomeOf(publishDue(deps))).resolves.toBe("retry");
+      await expect(outcomeOf(publish())).resolves.toBe("retry");
       expect(x.posts.map((p) => p.text)).toStrictEqual(["one", "two (text only)"]);
       const q = await req(rid);
       expect(q.result).toMatch(/Stopped at part 3, 2 of 3 posted|2 of 3/u);
       clock.advance(3 * 60_000);
-      await expect(outcomeOf(publishDue(deps))).resolves.toBe("posted");
+      await expect(outcomeOf(publish())).resolves.toBe("posted");
       expect(x.posts.map((p) => [p.text, p.inReplyTo])).toStrictEqual([
         ["one", null],
         ["two (text only)", "9001"],
@@ -565,7 +539,7 @@ describe("publisher", () => {
       expect(recanceled.status).toBe(409);
       const retried = await retry(rid);
       expect(retried.status).toBe(200);
-      await expect(outcomeOf(publishDue(deps))).resolves.toBe("posted");
+      await expect(outcomeOf(publish())).resolves.toBe("posted");
       expect(x.posts.map((p) => [p.text, p.inReplyTo])).toStrictEqual([
         ["one", null],
         ["two (text only)", "9001"],
@@ -577,21 +551,17 @@ describe("publisher", () => {
       const { rid } = await makeThread();
       due();
       let calls = 0;
-      const orig = x.createTweet;
-      x.createTweet = async (tweet) => {
+      x.afterPost = () => {
         calls += 1;
-        const r = await orig(tweet);
         if (calls === 1) {
           clock.advance(250_000);
         }
-        return r;
+        return Promise.resolve();
       };
-      await expect(outcomeOf(publishDue(deps, { deadline: Date.now() + 240_000 }))).resolves.toBe(
-        "partial",
-      );
+      await expect(outcomeOf(publish({ deadline: Date.now() + 240_000 }))).resolves.toBe("partial");
       const q = await req(rid);
       expect(q.result).toMatch(/1 of 3 posted, continuing/u);
-      await expect(outcomeOf(publishDue(deps))).resolves.toBe("posted");
+      await expect(outcomeOf(publish())).resolves.toBe("posted");
       expect(x.posts.map((p) => p.text)).toStrictEqual(["one", "two (text only)", "three"]);
     });
 
@@ -600,8 +570,95 @@ describe("publisher", () => {
       const canceled = await cancel(rid);
       expect(canceled.status).toBe(200);
       await expect(threadOf(tid)).resolves.toMatchObject({ requestId: null, status: "draft" });
-      const [first] = await feed(db);
+      const [first] = await cards(t);
       expect(first?.id).toBe(`thread:${tid}`);
+    });
+  });
+
+  describe("follow-up after a write", () => {
+    it("publishes a Post now once its undo hold is over, after the response", async () => {
+      const r = await post("p1");
+      due();
+      const { drained } = await followAndDrain(
+        followUp({ publish: true, requestId: requestIdOf(r), runAt: r.runAt ?? null }),
+      );
+      expect(drained).toBe(1);
+      expect(x.posts.map((p) => p.text)).toStrictEqual(["Caption for p1"]);
+      await expect(req(requestIdOf(r))).resolves.toMatchObject({ status: "posted" });
+    });
+
+    it("a write result asks for it: a new Post now publishes, a retried duplicate does not", async () => {
+      const first = await post("p1", { key: "abcdefgh-1234" });
+      const again = await post("p1", { key: "abcdefgh-1234" });
+      due();
+      await expect(followAndDrain(followUpResult(again))).resolves.toMatchObject({ drained: 0 });
+      await expect(followAndDrain(followUpResult(first))).resolves.toMatchObject({ drained: 1 });
+      expect(x.posts).toHaveLength(1);
+    });
+
+    it("POST /api/follow-up relays an edit request to the pipeline webhook, for the owner only", async () => {
+      const hook = fakeServer(() => new Response(null, { status: 204 }));
+      app = testApp({
+        fetch: hook.send,
+        settings: { webhookUrl: "https://pipeline.example/hook" },
+      });
+      ({ t } = app);
+      await seed();
+      const edit = await decide(t, { action: "edit", id: "p1", note: "make it shorter" });
+      const requestId = requestIdOf(edit);
+      const body = JSON.stringify({ relay: edit.relay, requestId });
+      const stranger = new Request("https://feed.example/api/follow-up", { body, method: "POST" });
+      const refused = await runPublishing(app, x.layer)(followUpRoute(stranger, {}));
+      expect(refused.status).toBe(401);
+      const owner = await ownerRequest(app, "/api/follow-up", { body, method: "POST" });
+      const answered = await followAndDrain(
+        Effect.flatMap(followUpRoute(owner, {}), (response) =>
+          Effect.promise(() => response.text()),
+        ),
+      );
+      expect(answered).toStrictEqual({ drained: 1, value: '{"ok":true}' });
+      const [sent] = hook.seen;
+      expect({ method: sent?.method, url: sent?.url }).toStrictEqual({
+        method: "POST",
+        url: "https://pipeline.example/hook",
+      });
+      expect(jsonBody(must(sent, "relay call"))).toMatchObject({
+        id: requestId,
+        kind: "edit",
+        piece: 1,
+        text: "make it shorter",
+        title: "Piece 1",
+      });
+      await expect(req(requestId)).resolves.toMatchObject({ status: "sent" });
+    });
+
+    it("POST /api/follow-up takes a hand-off from Convex with the server secret, and no other bearer", async () => {
+      const hook = fakeServer(() => new Response(null, { status: 204 }));
+      app = testApp({
+        fetch: hook.send,
+        settings: { webhookUrl: "https://pipeline.example/hook" },
+      });
+      ({ t } = app);
+      await seed();
+      const edit = await decide(t, { action: "edit", id: "p1", note: "make it shorter" });
+      const requestId = requestIdOf(edit);
+      const body = JSON.stringify({ relay: true, requestId, runAt: null });
+      const call = (secret: string) =>
+        new Request("https://feed.example/api/follow-up", {
+          body,
+          headers: { authorization: `Bearer ${secret}`, "content-type": "application/json" },
+          method: "POST",
+        });
+      const forged = await runPublishing(app, x.layer)(followUpRoute(call(AGENT_TOKEN), {}));
+      expect(forged.status).toBe(401);
+      const answered = await followAndDrain(
+        Effect.flatMap(followUpRoute(call(SERVER_SECRET), {}), (response) =>
+          Effect.promise(() => response.text()),
+        ),
+      );
+      expect(answered).toStrictEqual({ drained: 1, value: '{"ok":true}' });
+      expect(hook.seen.map((sent) => sent.url)).toStrictEqual(["https://pipeline.example/hook"]);
+      await expect(req(requestId)).resolves.toMatchObject({ status: "sent" });
     });
   });
 });

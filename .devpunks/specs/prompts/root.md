@@ -82,6 +82,7 @@ Invariants:
 - `core`
 - `debug`
 - `docs`
+- `effect`
 - `frontend`
 - `misc`
 - `nextjs`

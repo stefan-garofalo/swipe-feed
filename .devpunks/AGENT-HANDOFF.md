@@ -19,6 +19,7 @@ This file is a Built Artifact. `hi update` renders it again from Project setting
 | `core` | (none) |
 | `debug` | `debug-agent`, `debugging-phase`, `retro-phase` |
 | `docs` | `docs-ingest-phase`, `docs-onboarding`, `rule-authoring`, `write-graph-based-skills`, `writing-beats`, `writing-for-agents`, `writing-fragments`, `writing-shape` |
+| `effect` | `effect`, `effect-backend-structure`, `effect-recoverable-actions`, `effect-service-design` |
 | `frontend` | `agent-browser`, `animate`, `brandkit`, `break-ui`, `design-phase`, `design-taste-frontend`, `emil-design-eng`, `find-animation-opportunities`, `frontend-domain-structure`, `image-to-code`, `imagegen-frontend-mobile`, `imagegen-frontend-web`, `mobile-native`, `prototype-variants`, `review-animations` |
 | `misc` | `ask-hi`, `on-question`, `pr`, `retro`, `show-me`, `wait-what` |
 | `nextjs` | `next-best-practices`, `next-cache-components` |

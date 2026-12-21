@@ -11,6 +11,7 @@ Tailor `.agents/subagents/manifest.mjs` to this repository. `hi` writes the mani
 - `backend`
 - `debug`
 - `docs`
+- `effect`
 - `frontend`
 - `misc`
 - `nextjs`
@@ -21,6 +22,7 @@ Tailor `.agents/subagents/manifest.mjs` to this repository. `hi` writes the mani
 - `requirements`
 - `research`
 - `security`
+- `shadcn`
 - `subagents`
 - `typescript`
 - `verification`

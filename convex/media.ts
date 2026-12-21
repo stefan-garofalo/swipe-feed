@@ -1,29 +1,48 @@
 // The media index: every object in Vercel Blob that drafts point at. The bytes stay in Blob (direct multipart uploads
 // from the agent CLI, private store served through /api/media); Convex records which keys exist.
 import { v } from "convex/values";
-import { serverMutation, serverQuery } from "./lib/server";
+import * as Effect from "effect/Effect";
+import { mutation, query } from "./_generated/server";
+import { now } from "./lib/db";
+import { asServer, runMutation, runQuery } from "./lib/effect/run";
+import { read, write } from "./lib/effect/services";
 
-export const commit = serverMutation({
+interface MediaRow {
+  readonly contentType: string;
+  readonly key: string;
+  readonly size: number | null;
+  readonly url: string;
+}
+
+const commitMedia = Effect.fn("Media.commit")(function* (media: MediaRow) {
+  const row = yield* read((ctx) =>
+    ctx.db
+      .query("media")
+      .withIndex("byKey", (q) => q.eq("key", media.key))
+      .unique(),
+  );
+  const fields = { ...media, createdAt: yield* now };
+  yield* row === null
+    ? write((ctx) => ctx.db.insert("media", fields))
+    : write((ctx) => ctx.db.replace(row._id, fields));
+});
+
+const mediaKeys = read((ctx) => ctx.db.query("media").collect()).pipe(
+  Effect.map((rows) => rows.map((row) => row.key)),
+);
+
+export const commit = mutation({
   args: {
     contentType: v.string(),
     key: v.string(),
+    secret: v.string(),
     size: v.union(v.null(), v.number()),
     url: v.string(),
   },
-  handler: async (ctx, args) => {
-    const row = await ctx.db
-      .query("media")
-      .withIndex("byKey", (q) => q.eq("key", args.key))
-      .unique();
-    const fields = { ...args, createdAt: Date.now() };
-    await (row ? ctx.db.replace(row._id, fields) : ctx.db.insert("media", fields));
-  },
+  handler: (ctx, { secret, ...media }) => runMutation(ctx, asServer(secret, commitMedia(media))),
 });
 
-export const keys = serverQuery({
-  args: {},
-  handler: async (ctx) => {
-    const rows = await ctx.db.query("media").collect();
-    return rows.map((row) => row.key);
-  },
+export const keys = query({
+  args: { secret: v.string() },
+  handler: (ctx, { secret }) => runQuery(ctx, asServer(secret, mediaKeys)),
 });

@@ -1,5 +1,6 @@
 // Built by hi update from the selected lint assets; local edits are overwritten.
 // Project lint rules belong in oxlint.local.ts, which applies last and is never overwritten.
+import { recommended as effectTsgoRecommended } from "@effect/tsgo/oxlint-presets";
 import type { OxlintConfig } from "oxlint";
 import { defineConfig } from "oxlint";
 import core from "ultracite/oxlint/core";
@@ -77,6 +78,14 @@ const managed = {
       specifier: "eslint-plugin-jest",
     },
     {
+      name: "punks-effect",
+      specifier: "@punks/lints/effect",
+    },
+    {
+      name: "effect-js",
+      specifier: "@effect/eslint-plugin",
+    },
+    {
       name: "punks-next",
       specifier: "@punks/lints/next",
     },
@@ -110,6 +119,12 @@ const managed = {
     "anti-slop/no-unsafe-dictionary-type": "error",
     "anti-slop/no-widen-then-assert": "error",
     "anti-slop/require-safety-comment-for-type-assertion": "error",
+    "effect-js/no-import-from-barrel-package": [
+      "error",
+      {
+        packageNames: ["effect"],
+      },
+    ],
     "frontend-layers/composition-shape": "error",
     "frontend-layers/data-source-imports": "error",
     "frontend-layers/index-reexports-only": "error",
@@ -125,6 +140,11 @@ const managed = {
     "frontend-layers/route-imports": "error",
     "frontend-layers/server-contract-purity": "error",
     "frontend-layers/ui-placement": "error",
+    "punks-effect/no-empty-context-run": "error",
+    "punks-effect/no-promise-round-trip": "error",
+    "punks-effect/no-unowned-fork": "error",
+    "punks-effect/run-only-at-edges": "error",
+    "punks-effect/suppression-reason": "error",
     "punks-next/leafmost-suspense": "error",
     "react-you-might-not-need-an-effect-js/no-adjust-state-on-prop-change":
       "error",
@@ -137,6 +157,7 @@ const managed = {
       "error",
     "react-you-might-not-need-an-effect-js/no-reset-all-state-on-prop-change":
       "error",
+    "typescript/promise-function-async": "off",
   },
   settings: {
     jest: {
@@ -155,6 +176,7 @@ export default defineConfig({
     ultraciteNext,
     ultraciteReact,
     ultraciteVitestWithLocalRules,
+    effectTsgoRecommended,
     ...(project.extends ?? []),
   ],
   ignorePatterns: [

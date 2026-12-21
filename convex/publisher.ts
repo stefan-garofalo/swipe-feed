@@ -1,155 +1,577 @@
-// The publisher's database steps. The orchestration (X API calls, media uploads) runs on the Next.js server in
-// src/lib/publish/publisher.ts; every step that must be atomic is one mutation here. Convex mutations are serializable,
-// which gives the same guarantees the Postgres row locks did:
+// The publisher's database steps. The orchestration (X API calls, media uploads) runs on the Next.js server; every step
+// that must be atomic is one mutation here. Convex mutations are serializable, which gives the same guarantees the
+// Postgres row locks did:
 //  1. claim   queued -> claimed with a fresh lock token; only one run wins.
 //  2. commit  right before each API call, re-check the request is still ours and live (Undo is a mutation too) and
 //             insert xPosts(requestId, partIndex) as 'pending'. The pair is unique, so no run can send that part again.
 //  3. unknown a call that may have reached X is never retried automatically (see the Next.js side).
 import { v } from "convex/values";
-import type { MutationCtx } from "./_generated/server";
+import * as Effect from "effect/Effect";
+import { mutation, query } from "./_generated/server";
 import { cfgValidator } from "./lib/config";
 import {
+  filled,
   itemDoc,
   kvSet,
+  newId,
+  now,
   patchDecisionsForRequest,
   patchThreadsForRequest,
   requestDoc,
   threadForRequest,
 } from "./lib/db";
-import type { Ctx, Item, Req, Thread } from "./lib/db";
+import type { Item, Req, Thread } from "./lib/db";
+import { asServer, runMutation, runQuery } from "./lib/effect/run";
+import { read, write } from "./lib/effect/services";
 import { emit, pieceOf, threadPiece } from "./lib/events";
+import { jsonOf } from "./lib/json";
 import { threadPartValidator } from "./schema";
-import { serverMutation, serverQuery } from "./lib/server";
 
 const STALE_MS = 10 * 60_000;
 const LIVE = ["claimed", "posting"];
 
-const partRow = (ctx: Ctx, requestId: string, partIndex: number) =>
-  ctx.db
-    .query("xPosts")
-    .withIndex("byRequestPart", (q) => q.eq("requestId", requestId).eq("partIndex", partIndex))
-    .unique();
+const isPostKind = (kind: string) => kind === "post" || kind === "thread";
 
-export const dueIds = serverQuery({
-  args: { limit: v.number(), onlyId: v.optional(v.string()) },
-  handler: async (ctx, { limit, onlyId }) => {
-    const now = Date.now();
-    const rows = await ctx.db
+/** Waiting posts first by run time, then by creation. */
+const byRunAt = (left: Req, right: Req) =>
+  (left.runAt ?? 0) - (right.runAt ?? 0) || left.createdAt - right.createdAt;
+
+const partRow = (requestId: string, partIndex: number) =>
+  read((ctx) =>
+    ctx.db
+      .query("xPosts")
+      .withIndex("byRequestPart", (q) => q.eq("requestId", requestId).eq("partIndex", partIndex))
+      .unique(),
+  );
+
+const dueRequestIds = Effect.fn("Publisher.dueIds")(function* (limit: number, onlyId?: string) {
+  const at = yield* now;
+  const rows = yield* read((ctx) =>
+    ctx.db
       .query("requests")
-      .withIndex("byStatus", (q) => q.eq("status", "queued").lte("runAt", now))
-      .collect();
-    return rows
-      .filter(
-        (row) => (row.kind === "post" || row.kind === "thread") && (!onlyId || row.id === onlyId),
-      )
-      .toSorted(
-        (left, right) => (left.runAt ?? 0) - (right.runAt ?? 0) || left.createdAt - right.createdAt,
-      )
-      .slice(0, limit)
-      .map((row) => row.id);
-  },
+      .withIndex("byStatus", (q) => q.eq("status", "queued").lte("runAt", at))
+      .collect(),
+  );
+  return rows
+    .filter((row) => isPostKind(row.kind) && (!filled(onlyId) || row.id === onlyId))
+    .toSorted(byRunAt)
+    .slice(0, limit)
+    .map((row) => row.id);
 });
 
-export const request = serverQuery({
-  args: { id: v.string() },
-  handler: async (ctx, { id }) => {
-    const row = await requestDoc(ctx, id);
-    if (!row) {
-      return null;
-    }
-    const thread = row.kind === "thread" ? await threadForRequest(ctx, id) : null;
-    return { ...row, threadStarted: Boolean(thread?.parts.some((part) => part.tweetId)) };
-  },
+const requestWithThread = Effect.fn("Publisher.request")(function* (id: string) {
+  const row = yield* requestDoc(id);
+  if (row === null) {
+    return null;
+  }
+  const thread = row.kind === "thread" ? yield* threadForRequest(id) : null;
+  return {
+    ...row,
+    threadStarted: thread?.parts.some((part) => filled(part.tweetId)) ?? false,
+  };
 });
+
+interface Respace {
+  readonly id: string;
+  readonly runAt: number;
+  readonly why: string;
+}
 
 /** Moves an auto-scheduled post to a later slot, only while it is still waiting. */
-export const respace = serverMutation({
-  args: { id: v.string(), runAt: v.number(), why: v.string() },
-  handler: async (ctx, { id, runAt, why }) => {
-    const row = await requestDoc(ctx, id);
-    if (row?.status !== "queued") {
-      return false;
-    }
-    await ctx.db.patch(row._id, {
+const respaceRequest = Effect.fn("Publisher.respace")(function* ({ id, runAt, why }: Respace) {
+  const row = yield* requestDoc(id);
+  if (row?.status !== "queued") {
+    return false;
+  }
+  const updatedAt = yield* now;
+  yield* write((ctx) =>
+    ctx.db.patch(row._id, {
       result: `Moved to the next hot-hours slot: ${why}`,
       runAt,
-      updatedAt: Date.now(),
-    });
-    await patchDecisionsForRequest(ctx, id, { scheduleAt: runAt, status: "scheduled" });
-    return true;
-  },
+      updatedAt,
+    }),
+  );
+  yield* patchDecisionsForRequest(id, { scheduleAt: runAt, status: "scheduled" });
+  return true;
 });
 
-export const claim = serverMutation({
-  args: { id: v.string(), token: v.string() },
-  handler: async (ctx, { id, token }) => {
-    const row = await requestDoc(ctx, id);
-    const now = Date.now();
-    if (row?.status !== "queued" || (row.runAt ?? 0) > now) {
-      return null;
-    }
-    await ctx.db.patch(row._id, {
+const claimRequest = Effect.fn("Publisher.claim")(function* (id: string, token: string) {
+  const row = yield* requestDoc(id);
+  const at = yield* now;
+  if (row?.status !== "queued" || (row.runAt ?? 0) > at) {
+    return null;
+  }
+  yield* write((ctx) =>
+    ctx.db.patch(row._id, {
       attempts: row.attempts + 1,
-      claimedAt: now,
+      claimedAt: at,
       lockToken: token,
       status: "claimed",
-      updatedAt: now,
-    });
-    const decisions = await ctx.db
+      updatedAt: at,
+    }),
+  );
+  const decisions = yield* read((ctx) =>
+    ctx.db
       .query("decisions")
       .withIndex("byRequest", (q) => q.eq("requestId", id))
-      .collect();
-    await Promise.all(
-      decisions
-        .filter((decision) => decision.status === "queued" || decision.status === "scheduled")
-        .map((decision) => ctx.db.patch(decision._id, { status: "posting", updatedAt: now })),
-    );
-    return requestDoc(ctx, id);
-  },
+      .collect(),
+  );
+  yield* Effect.forEach(
+    decisions.filter((decision) => decision.status === "queued" || decision.status === "scheduled"),
+    (decision) => write((ctx) => ctx.db.patch(decision._id, { status: "posting", updatedAt: at })),
+    { discard: true },
+  );
+  return yield* requestDoc(id);
 });
 
-export const existing = serverQuery({
-  args: { partIndex: v.number(), requestId: v.string() },
-  handler: (ctx, { partIndex, requestId }) => partRow(ctx, requestId, partIndex),
-});
+interface CaptionAsk {
+  readonly dry: boolean;
+  readonly hash: string;
+  readonly requestId: string;
+  readonly since: number;
+}
 
 /** The newest first part with this caption from another request, within the dedupe window. */
-export const sameCaption = serverQuery({
-  args: { dry: v.boolean(), hash: v.string(), requestId: v.string(), since: v.number() },
-  handler: async (ctx, { dry, hash, requestId, since }) => {
-    const rows = await ctx.db
+const sameCaptionPost = Effect.fn("Publisher.sameCaption")(function* ({
+  dry,
+  hash,
+  requestId,
+  since,
+}: CaptionAsk) {
+  const rows = yield* read((ctx) =>
+    ctx.db
       .query("xPosts")
       .withIndex("byCaption", (q) => q.eq("captionHash", hash).gt("createdAt", since))
       .order("desc")
-      .collect();
-    return (
-      rows.find((row) => row.requestId !== requestId && row.partIndex === 0 && row.dry === dry) ??
-      null
-    );
-  },
+      .collect(),
+  );
+  return (
+    rows.find((row) => row.requestId !== requestId && row.partIndex === 0 && row.dry === dry) ??
+    null
+  );
 });
 
-export const mediaType = serverQuery({
-  args: { key: v.string() },
-  handler: async (ctx, { key }) => {
-    const row = await ctx.db
+const mediaTypeOf = Effect.fn("Publisher.mediaType")(function* (key: string) {
+  const row = yield* read((ctx) =>
+    ctx.db
       .query("media")
       .withIndex("byKey", (q) => q.eq("key", key))
-      .unique();
-    return row?.contentType ?? null;
-  },
+      .unique(),
+  );
+  return row?.contentType ?? null;
 });
 
-export const itemMedia = serverQuery({
-  args: { itemId: v.string() },
-  handler: async (ctx, { itemId }) => {
-    const item = await itemDoc(ctx, itemId);
-    return item?.media ?? null;
+const itemMediaOf = Effect.fn("Publisher.itemMedia")(function* (itemId: string) {
+  const item = yield* itemDoc(itemId);
+  return item?.media ?? null;
+});
+
+interface Commit {
+  readonly dry: boolean;
+  readonly hash: string;
+  readonly label: string;
+  readonly num: number | null;
+  readonly partIndex: number;
+  readonly requestId: string;
+  readonly token: string;
+}
+
+/** The commit point. After this returns 'go', Undo is refused and this part is never sent again by any run. */
+const commitPart = Effect.fn("Publisher.commit")(function* (args: Commit) {
+  const row = yield* requestDoc(args.requestId);
+  if (row === null || row.lockToken !== args.token || !LIVE.includes(row.status)) {
+    return "canceled" as const;
+  }
+  if ((yield* partRow(args.requestId, args.partIndex)) !== null) {
+    return "busy" as const;
+  }
+  const at = yield* now;
+  const id = yield* newId;
+  yield* write((ctx) =>
+    ctx.db.insert("xPosts", {
+      captionHash: args.hash,
+      createdAt: at,
+      dry: args.dry,
+      id,
+      num: args.num,
+      partIndex: args.partIndex,
+      requestId: args.requestId,
+      status: "pending",
+      updatedAt: at,
+    }),
+  );
+  yield* write((ctx) =>
+    ctx.db.patch(row._id, { claimedAt: at, result: args.label, status: "posting", updatedAt: at }),
+  );
+  return "go" as const;
+});
+
+interface Sent {
+  readonly partIndex: number;
+  readonly requestId: string;
+  readonly tweetId: string;
+  readonly url: string | null;
+}
+
+const markSent = Effect.fn("Publisher.sent")(function* ({
+  partIndex,
+  requestId,
+  tweetId,
+  url,
+}: Sent) {
+  const row = yield* partRow(requestId, partIndex);
+  if (row !== null) {
+    const updatedAt = yield* now;
+    yield* write((ctx) => ctx.db.patch(row._id, { status: "posted", tweetId, updatedAt, url }));
+  }
+});
+
+interface SendFailure {
+  readonly error: string;
+  readonly partIndex: number;
+  readonly requestId: string;
+  readonly unknown: boolean;
+}
+
+/**
+ * The call failed. `unknown` (it may have reached X) keeps the ledger row as 'unknown' so nothing resends it; anything
+ * else means nothing went out, so the pending row goes and a retry is allowed.
+ */
+const markSendFailed = Effect.fn("Publisher.sendFailed")(function* ({
+  error,
+  partIndex,
+  requestId,
+  unknown,
+}: SendFailure) {
+  const row = yield* partRow(requestId, partIndex);
+  if (row === null) {
+    return;
+  }
+  if (unknown) {
+    const updatedAt = yield* now;
+    yield* write((ctx) =>
+      ctx.db.patch(row._id, { error: error.slice(0, 500), status: "unknown", updatedAt }),
+    );
+  } else if (row.status === "pending") {
+    yield* write((ctx) => ctx.db.delete(row._id));
+  }
+});
+
+const recordProgress = Effect.fn("Publisher.progress")(function* (
+  id: string,
+  result: string,
+  token: string,
+) {
+  const row = yield* requestDoc(id);
+  if (row !== null && row.lockToken === token && LIVE.includes(row.status)) {
+    const at = yield* now;
+    yield* write((ctx) =>
+      ctx.db.patch(row._id, { claimedAt: at, result, status: "posting", updatedAt: at }),
+    );
+  }
+});
+
+const saveRequestMediaIds = Effect.fn("Publisher.saveMediaIds")(function* (
+  id: string,
+  ids: string[],
+) {
+  const row = yield* requestDoc(id);
+  if (row !== null) {
+    yield* write((ctx) => ctx.db.patch(row._id, { xMediaIds: ids }));
+  }
+});
+
+const startThread = Effect.fn("Publisher.threadStart")(function* (requestId: string) {
+  const thread = yield* threadForRequest(requestId);
+  if (thread === null) {
+    return null;
+  }
+  const updatedAt = yield* now;
+  yield* write((ctx) => ctx.db.patch(thread._id, { status: "posting", updatedAt }));
+  return thread;
+});
+
+interface ThreadSave {
+  readonly parts: Thread["parts"];
+  readonly threadId: string;
+  readonly url?: string | null;
+}
+
+const saveThread = Effect.fn("Publisher.threadSave")(function* ({
+  parts,
+  threadId,
+  url,
+}: ThreadSave) {
+  const thread = yield* read((ctx) =>
+    ctx.db
+      .query("threads")
+      .withIndex("byId", (q) => q.eq("id", threadId))
+      .unique(),
+  );
+  if (thread !== null) {
+    const patch = { parts, updatedAt: yield* now };
+    yield* write((ctx) => ctx.db.patch(thread._id, url === undefined ? patch : { ...patch, url }));
+  }
+});
+
+const recordPartPosted = Effect.fn("Publisher.partPosted")(function* (
+  id: string,
+  result: string,
+  xTweetId: string | null,
+) {
+  const row = yield* requestDoc(id);
+  if (row !== null) {
+    const at = yield* now;
+    yield* write((ctx) =>
+      ctx.db.patch(row._id, { claimedAt: at, result, updatedAt: at, xTweetId }),
+    );
+  }
+});
+
+/** Whom the posted event is about: the request's piece, or its thread. */
+const postedPiece = (item: Item | null, thread: Thread | null) => {
+  if (item !== null) {
+    return pieceOf(item);
+  }
+  return thread === null ? null : threadPiece(thread);
+};
+
+const notifyPosted = Effect.fn("Publisher.notifyPosted")(function* (
+  id: string,
+  url: string | null,
+  appUrl: string,
+) {
+  const row = yield* requestDoc(id);
+  if (row === null) {
+    return;
+  }
+  const item = filled(row.itemId) ? yield* itemDoc(row.itemId) : null;
+  const thread = row.kind === "thread" ? yield* threadForRequest(id) : null;
+  const piece = postedPiece(item, thread);
+  if (piece !== null) {
+    yield* emit("piece_posted", piece, { requestId: id, status: "posted", url }, appUrl);
+  }
+});
+
+interface Finish {
+  readonly appUrl: string;
+  readonly id: string;
+  readonly result: string;
+  readonly tweetId: string;
+  readonly url: string | null;
+}
+
+/** Recorded even if you hit Undo in the last moment: it is on X, so the app must say so. */
+const finishRequest = Effect.fn("Publisher.finish")(function* ({
+  appUrl,
+  id,
+  result,
+  tweetId,
+  url,
+}: Finish) {
+  const row = yield* requestDoc(id);
+  if (row === null) {
+    return "posted" as const;
+  }
+  const at = yield* now;
+  yield* write((ctx) =>
+    ctx.db.patch(row._id, {
+      lockToken: null,
+      postedAt: at,
+      result,
+      status: "posted",
+      updatedAt: at,
+      xTweetId: tweetId,
+    }),
+  );
+  yield* patchDecisionsForRequest(id, {
+    error: null,
+    status: "posted",
+    tweetUrl: url,
+    xTweetId: tweetId,
+  });
+  if (row.kind === "thread") {
+    const thread = yield* threadForRequest(id);
+    yield* patchThreadsForRequest(id, { status: "posted", url: thread?.url ?? url });
+  }
+  yield* notifyPosted(id, url, appUrl);
+  return "posted" as const;
+});
+
+const failRequest = Effect.fn("Publisher.fail")(function* (
+  id: string,
+  message: string,
+  token: string,
+) {
+  const row = yield* requestDoc(id);
+  if (row?.lockToken !== token) {
+    return "canceled" as const;
+  }
+  const text = message.slice(0, 1000);
+  const updatedAt = yield* now;
+  yield* write((ctx) =>
+    ctx.db.patch(row._id, { lockToken: null, result: text, status: "failed", updatedAt }),
+  );
+  yield* patchDecisionsForRequest(id, { error: text, status: "failed" }, ["posted"]);
+  if (row.kind === "thread") {
+    yield* patchThreadsForRequest(id, { status: "failed" });
+  }
+  return "failed" as const;
+});
+
+interface Requeue {
+  readonly at: number;
+  readonly id: string;
+  readonly message: string;
+  readonly refund: boolean;
+  readonly token: string;
+}
+
+const requeueRequest = Effect.fn("Publisher.requeue")(function* ({
+  at,
+  id,
+  message,
+  refund,
+  token,
+}: Requeue) {
+  const row = yield* requestDoc(id);
+  if (row === null || row.lockToken !== token || !LIVE.includes(row.status)) {
+    return "canceled" as const;
+  }
+  const updatedAt = yield* now;
+  yield* write((ctx) =>
+    ctx.db.patch(row._id, {
+      attempts: refund ? Math.max(row.attempts - 1, 0) : row.attempts,
+      lockToken: null,
+      result: message.slice(0, 1000),
+      runAt: at,
+      status: "queued",
+      updatedAt,
+    }),
+  );
+  yield* patchDecisionsForRequest(id, { scheduleAt: at, status: "scheduled" }, ["posted"]);
+  if (row.kind === "thread") {
+    yield* patchThreadsForRequest(id, { status: "queued" });
+  }
+  return refund ? ("partial" as const) : ("retry" as const);
+});
+
+/** Settle one stale run: with a part in 'pending' the outcome is unknown and it fails, otherwise it is queued again. */
+const sweepRow = Effect.fn("Publisher.sweepRow")(function* (row: Req, at: number) {
+  const posts = yield* read((ctx) =>
+    ctx.db
+      .query("xPosts")
+      .withIndex("byRequestPart", (q) => q.eq("requestId", row.id))
+      .collect(),
+  );
+  const pending = posts.filter((post) => post.status === "pending");
+  yield* Effect.forEach(
+    pending,
+    (post) =>
+      write((ctx) =>
+        ctx.db.patch(post._id, {
+          error: "publisher stopped mid-call",
+          status: "unknown",
+          updatedAt: at,
+        }),
+      ),
+    { discard: true },
+  );
+  if (pending.length === 0) {
+    yield* write((ctx) =>
+      ctx.db.patch(row._id, {
+        lockToken: null,
+        result: "The publisher restarted, trying again",
+        runAt: at,
+        status: "queued",
+        updatedAt: at,
+      }),
+    );
+    return;
+  }
+  const message = "The publisher stopped while sending to X. Check X before retrying.";
+  yield* write((ctx) =>
+    ctx.db.patch(row._id, { lockToken: null, result: message, status: "failed", updatedAt: at }),
+  );
+  yield* patchDecisionsForRequest(row.id, { error: message, status: "failed" }, ["posted"]);
+  if (row.kind === "thread") {
+    yield* patchThreadsForRequest(row.id, { status: "failed" });
+  }
+});
+
+/** Runs that died mid-flight (timeout, crash): with a part in 'pending' the outcome is unknown, otherwise try again. */
+const sweepStaleRuns = Effect.gen(function* () {
+  const at = yield* now;
+  const byStatus = yield* Effect.forEach(
+    LIVE,
+    (status) =>
+      read((ctx) =>
+        ctx.db
+          .query("requests")
+          .withIndex("byStatus", (q) => q.eq("status", status))
+          .collect(),
+      ),
+    { concurrency: "unbounded" },
+  );
+  const stale = byStatus
+    .flat()
+    .filter((row) => isPostKind(row.kind) && (row.claimedAt ?? 0) < at - STALE_MS);
+  yield* Effect.forEach(stale, (row) => sweepRow(row, at), { discard: true });
+  return stale.length;
+});
+
+export const dueIds = query({
+  args: { limit: v.number(), onlyId: v.optional(v.string()), secret: v.string() },
+  handler: (ctx, { limit, onlyId, secret }) =>
+    runQuery(ctx, asServer(secret, dueRequestIds(limit, onlyId))),
+});
+
+export const request = query({
+  args: { id: v.string(), secret: v.string() },
+  handler: (ctx, { id, secret }) => runQuery(ctx, asServer(secret, requestWithThread(id))),
+});
+
+export const respace = mutation({
+  args: { id: v.string(), runAt: v.number(), secret: v.string(), why: v.string() },
+  handler: (ctx, { secret, ...move }) => runMutation(ctx, asServer(secret, respaceRequest(move))),
+});
+
+export const claim = mutation({
+  args: { id: v.string(), secret: v.string(), token: v.string() },
+  handler: (ctx, { id, secret, token }) =>
+    runMutation(ctx, asServer(secret, claimRequest(id, token))),
+});
+
+export const existing = query({
+  args: { partIndex: v.number(), requestId: v.string(), secret: v.string() },
+  handler: (ctx, { partIndex, requestId, secret }) =>
+    runQuery(ctx, asServer(secret, partRow(requestId, partIndex))),
+});
+
+/** The newest first part with this caption from another request, within the dedupe window. */
+export const sameCaption = query({
+  args: {
+    dry: v.boolean(),
+    hash: v.string(),
+    requestId: v.string(),
+    secret: v.string(),
+    since: v.number(),
   },
+  handler: (ctx, { secret, ...ask }) => runQuery(ctx, asServer(secret, sameCaptionPost(ask))),
+});
+
+export const mediaType = query({
+  args: { key: v.string(), secret: v.string() },
+  handler: (ctx, { key, secret }) => runQuery(ctx, asServer(secret, mediaTypeOf(key))),
+});
+
+export const itemMedia = query({
+  args: { itemId: v.string(), secret: v.string() },
+  handler: (ctx, { itemId, secret }) => runQuery(ctx, asServer(secret, itemMediaOf(itemId))),
 });
 
 /** The commit point. After this returns 'go', Undo is refused and this part is never sent again by any run. */
-export const commit = serverMutation({
+export const commit = mutation({
   args: {
     dry: v.boolean(),
     hash: v.string(),
@@ -157,322 +579,114 @@ export const commit = serverMutation({
     num: v.union(v.null(), v.number()),
     partIndex: v.number(),
     requestId: v.string(),
+    secret: v.string(),
     token: v.string(),
   },
-  handler: async (ctx, args) => {
-    const row = await requestDoc(ctx, args.requestId);
-    if (!row || row.lockToken !== args.token || !LIVE.includes(row.status)) {
-      return "canceled" as const;
-    }
-    if (await partRow(ctx, args.requestId, args.partIndex)) {
-      return "busy" as const;
-    }
-    const now = Date.now();
-    await ctx.db.insert("xPosts", {
-      captionHash: args.hash,
-      createdAt: now,
-      dry: args.dry,
-      id: crypto.randomUUID(),
-      num: args.num,
-      partIndex: args.partIndex,
-      requestId: args.requestId,
-      status: "pending",
-      updatedAt: now,
-    });
-    await ctx.db.patch(row._id, {
-      claimedAt: now,
-      result: args.label,
-      status: "posting",
-      updatedAt: now,
-    });
-    return "go" as const;
-  },
+  handler: (ctx, { secret, ...args }) => runMutation(ctx, asServer(secret, commitPart(args))),
 });
 
-export const sent = serverMutation({
+export const sent = mutation({
   args: {
     partIndex: v.number(),
     requestId: v.string(),
+    secret: v.string(),
     tweetId: v.string(),
     url: v.union(v.null(), v.string()),
   },
-  handler: async (ctx, { partIndex, requestId, tweetId, url }) => {
-    const row = await partRow(ctx, requestId, partIndex);
-    if (row) {
-      await ctx.db.patch(row._id, { status: "posted", tweetId, updatedAt: Date.now(), url });
-    }
-  },
+  handler: (ctx, { secret, ...part }) => runMutation(ctx, asServer(secret, markSent(part))),
 });
 
-/**
- * The call failed. `unknown` (it may have reached X) keeps the ledger row as 'unknown' so nothing resends it; anything
- * else means nothing went out, so the pending row goes and a retry is allowed.
- */
-export const sendFailed = serverMutation({
-  args: { error: v.string(), partIndex: v.number(), requestId: v.string(), unknown: v.boolean() },
-  handler: async (ctx, { error, partIndex, requestId, unknown }) => {
-    const row = await partRow(ctx, requestId, partIndex);
-    if (!row) {
-      return;
-    }
-    if (unknown) {
-      await ctx.db.patch(row._id, {
-        error: error.slice(0, 500),
-        status: "unknown",
-        updatedAt: Date.now(),
-      });
-    } else if (row.status === "pending") {
-      await ctx.db.delete(row._id);
-    }
+export const sendFailed = mutation({
+  args: {
+    error: v.string(),
+    partIndex: v.number(),
+    requestId: v.string(),
+    secret: v.string(),
+    unknown: v.boolean(),
   },
+  handler: (ctx, { secret, ...failure }) =>
+    runMutation(ctx, asServer(secret, markSendFailed(failure))),
 });
 
-export const progress = serverMutation({
-  args: { id: v.string(), result: v.string(), token: v.string() },
-  handler: async (ctx, { id, result, token }) => {
-    const row = await requestDoc(ctx, id);
-    if (row && row.lockToken === token && LIVE.includes(row.status)) {
-      await ctx.db.patch(row._id, {
-        claimedAt: Date.now(),
-        result,
-        status: "posting",
-        updatedAt: Date.now(),
-      });
-    }
-  },
+export const progress = mutation({
+  args: { id: v.string(), result: v.string(), secret: v.string(), token: v.string() },
+  handler: (ctx, { id, result, secret, token }) =>
+    runMutation(ctx, asServer(secret, recordProgress(id, result, token))),
 });
 
-export const saveMediaIds = serverMutation({
-  args: { id: v.string(), ids: v.array(v.string()) },
-  handler: async (ctx, { id, ids }) => {
-    const row = await requestDoc(ctx, id);
-    if (row) {
-      await ctx.db.patch(row._id, { xMediaIds: ids });
-    }
-  },
+export const saveMediaIds = mutation({
+  args: { id: v.string(), ids: v.array(v.string()), secret: v.string() },
+  handler: (ctx, { id, ids, secret }) =>
+    runMutation(ctx, asServer(secret, saveRequestMediaIds(id, ids))),
 });
 
-export const threadStart = serverMutation({
-  args: { requestId: v.string() },
-  handler: async (ctx, { requestId }) => {
-    const thread = await threadForRequest(ctx, requestId);
-    if (!thread) {
-      return null;
-    }
-    await ctx.db.patch(thread._id, { status: "posting", updatedAt: Date.now() });
-    return thread;
-  },
+export const threadStart = mutation({
+  args: { requestId: v.string(), secret: v.string() },
+  handler: (ctx, { requestId, secret }) =>
+    runMutation(ctx, asServer(secret, startThread(requestId))),
 });
 
-export const threadSave = serverMutation({
+export const threadSave = mutation({
   args: {
     parts: v.array(threadPartValidator),
+    secret: v.string(),
     threadId: v.string(),
     url: v.optional(v.union(v.null(), v.string())),
   },
-  handler: async (ctx, { parts, threadId, url }) => {
-    const thread = await ctx.db
-      .query("threads")
-      .withIndex("byId", (q) => q.eq("id", threadId))
-      .unique();
-    if (thread) {
-      const patch = { parts, updatedAt: Date.now() };
-      await ctx.db.patch(thread._id, url === undefined ? patch : { ...patch, url });
-    }
-  },
+  handler: (ctx, { secret, ...save }) => runMutation(ctx, asServer(secret, saveThread(save))),
 });
 
-export const partPosted = serverMutation({
-  args: { id: v.string(), result: v.string(), xTweetId: v.union(v.null(), v.string()) },
-  handler: async (ctx, { id, result, xTweetId }) => {
-    const row = await requestDoc(ctx, id);
-    if (row) {
-      await ctx.db.patch(row._id, {
-        claimedAt: Date.now(),
-        result,
-        updatedAt: Date.now(),
-        xTweetId,
-      });
-    }
+export const partPosted = mutation({
+  args: {
+    id: v.string(),
+    result: v.string(),
+    secret: v.string(),
+    xTweetId: v.union(v.null(), v.string()),
   },
+  handler: (ctx, { id, result, secret, xTweetId }) =>
+    runMutation(ctx, asServer(secret, recordPartPosted(id, result, xTweetId))),
 });
-
-/** Whom the posted event is about: the request's piece, or its thread. */
-const postedPiece = (item: Item | null, thread: Thread | null) => {
-  if (item) {
-    return pieceOf(item);
-  }
-  return thread ? threadPiece(thread) : null;
-};
-
-const notifyPosted = async (ctx: MutationCtx, id: string, url: string | null, appUrl: string) => {
-  const row = await requestDoc(ctx, id);
-  if (!row) {
-    return;
-  }
-  const item = row.itemId ? await itemDoc(ctx, row.itemId) : null;
-  const thread = row.kind === "thread" ? await threadForRequest(ctx, id) : null;
-  const piece = postedPiece(item, thread);
-  if (piece) {
-    await emit(ctx, "piece_posted", piece, { requestId: id, status: "posted", url }, appUrl);
-  }
-};
 
 /** Recorded even if you hit Undo in the last moment: it is on X, so the app must say so. */
-export const finish = serverMutation({
+export const finish = mutation({
   args: {
     cfg: cfgValidator,
     id: v.string(),
     result: v.string(),
+    secret: v.string(),
     tweetId: v.string(),
     url: v.union(v.null(), v.string()),
   },
-  handler: async (ctx, { cfg, id, result, tweetId, url }) => {
-    const row = await requestDoc(ctx, id);
-    if (!row) {
-      return "posted" as const;
-    }
-    const now = Date.now();
-    await ctx.db.patch(row._id, {
-      lockToken: null,
-      postedAt: now,
-      result,
-      status: "posted",
-      updatedAt: now,
-      xTweetId: tweetId,
-    });
-    await patchDecisionsForRequest(ctx, id, {
-      error: null,
-      status: "posted",
-      tweetUrl: url,
-      xTweetId: tweetId,
-    });
-    if (row.kind === "thread") {
-      const thread = await threadForRequest(ctx, id);
-      await patchThreadsForRequest(ctx, id, { status: "posted", url: thread?.url ?? url });
-    }
-    await notifyPosted(ctx, id, url, cfg.appUrl);
-    return "posted" as const;
-  },
+  handler: (ctx, { cfg, secret, ...posted }) =>
+    runMutation(ctx, asServer(secret, finishRequest({ ...posted, appUrl: cfg.appUrl }))),
 });
 
-export const fail = serverMutation({
-  args: { id: v.string(), message: v.string(), token: v.string() },
-  handler: async (ctx, { id, message, token }) => {
-    const row = await requestDoc(ctx, id);
-    if (row?.lockToken !== token) {
-      return "canceled" as const;
-    }
-    const text = message.slice(0, 1000);
-    await ctx.db.patch(row._id, {
-      lockToken: null,
-      result: text,
-      status: "failed",
-      updatedAt: Date.now(),
-    });
-    await patchDecisionsForRequest(ctx, id, { error: text, status: "failed" }, ["posted"]);
-    if (row.kind === "thread") {
-      await patchThreadsForRequest(ctx, id, { status: "failed" });
-    }
-    return "failed" as const;
-  },
+export const fail = mutation({
+  args: { id: v.string(), message: v.string(), secret: v.string(), token: v.string() },
+  handler: (ctx, { id, message, secret, token }) =>
+    runMutation(ctx, asServer(secret, failRequest(id, message, token))),
 });
 
-export const requeue = serverMutation({
+export const requeue = mutation({
   args: {
     at: v.number(),
     id: v.string(),
     message: v.string(),
     refund: v.boolean(),
+    secret: v.string(),
     token: v.string(),
   },
-  handler: async (ctx, { at, id, message, refund, token }) => {
-    const row = await requestDoc(ctx, id);
-    if (!row || row.lockToken !== token || !LIVE.includes(row.status)) {
-      return "canceled" as const;
-    }
-    await ctx.db.patch(row._id, {
-      attempts: refund ? Math.max(row.attempts - 1, 0) : row.attempts,
-      lockToken: null,
-      result: message.slice(0, 1000),
-      runAt: at,
-      status: "queued",
-      updatedAt: Date.now(),
-    });
-    await patchDecisionsForRequest(ctx, id, { scheduleAt: at, status: "scheduled" }, ["posted"]);
-    if (row.kind === "thread") {
-      await patchThreadsForRequest(ctx, id, { status: "queued" });
-    }
-    return refund ? ("partial" as const) : ("retry" as const);
-  },
+  handler: (ctx, { secret, ...ask }) => runMutation(ctx, asServer(secret, requeueRequest(ask))),
 });
-
-/** Settle one stale run: with a part in 'pending' the outcome is unknown and it fails, otherwise it is queued again. */
-const sweepRow = async (ctx: MutationCtx, row: Req, now: number) => {
-  const posts = await ctx.db
-    .query("xPosts")
-    .withIndex("byRequestPart", (q) => q.eq("requestId", row.id))
-    .collect();
-  const pending = posts.filter((post) => post.status === "pending");
-  await Promise.all(
-    pending.map((post) =>
-      ctx.db.patch(post._id, {
-        error: "publisher stopped mid-call",
-        status: "unknown",
-        updatedAt: now,
-      }),
-    ),
-  );
-  if (!pending.length) {
-    await ctx.db.patch(row._id, {
-      lockToken: null,
-      result: "The publisher restarted, trying again",
-      runAt: now,
-      status: "queued",
-      updatedAt: now,
-    });
-    return;
-  }
-  const message = "The publisher stopped while sending to X. Check X before retrying.";
-  await ctx.db.patch(row._id, {
-    lockToken: null,
-    result: message,
-    status: "failed",
-    updatedAt: now,
-  });
-  await patchDecisionsForRequest(ctx, row.id, { error: message, status: "failed" }, ["posted"]);
-  if (row.kind === "thread") {
-    await patchThreadsForRequest(ctx, row.id, { status: "failed" });
-  }
-};
 
 /** Runs that died mid-flight (timeout, crash): with a part in 'pending' the outcome is unknown, otherwise try again. */
-export const sweepStale = serverMutation({
-  args: {},
-  handler: async (ctx) => {
-    const now = Date.now();
-    const byStatus = await Promise.all(
-      LIVE.map((status) =>
-        ctx.db
-          .query("requests")
-          .withIndex("byStatus", (q) => q.eq("status", status))
-          .collect(),
-      ),
-    );
-    const stale = byStatus
-      .flat()
-      .filter(
-        (row) =>
-          (row.kind === "post" || row.kind === "thread") && (row.claimedAt ?? 0) < now - STALE_MS,
-      );
-    await Promise.all(stale.map((row) => sweepRow(ctx, row, now)));
-    return stale.length;
-  },
+export const sweepStale = mutation({
+  args: { secret: v.string() },
+  handler: (ctx, { secret }) => runMutation(ctx, asServer(secret, sweepStaleRuns)),
 });
 
-export const recordRun = serverMutation({
-  args: { info: v.any() },
-  handler: async (ctx, { info }) => {
-    await kvSet(ctx, "publisher", info);
-  },
+export const recordRun = mutation({
+  args: { info: v.any(), secret: v.string() },
+  handler: (ctx, { info, secret }) =>
+    runMutation(ctx, asServer(secret, kvSet("publisher", jsonOf(info) ?? null))),
 });

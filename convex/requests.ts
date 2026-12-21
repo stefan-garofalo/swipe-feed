@@ -1,154 +1,104 @@
 // Owner actions on requests (Activity sheet) and the agent's side of edit and batch requests.
 import { v } from "convex/values";
-import type { JsonRecord } from "../src/lib/json";
+import * as Effect from "effect/Effect";
+import { mutation, query } from "./_generated/server";
 import { cfgValidator } from "./lib/config";
-import { fail, refKeys, requestDoc } from "./lib/db";
+import { asResult, asServer, runMutation, runQuery } from "./lib/effect/run";
+import { decodeLoose, jsonOf } from "./lib/json";
 import {
   activity as activityOf,
   agentClaim,
   agentPending,
   agentStatus,
   cancelRequest,
-  emitUndone,
-  isPostKind,
+  forRelay as relayRequest,
   ledger as ledgerOf,
-  newRequest,
+  newBatch,
+  relayed as markRelayed,
   reorder as reorderPosts,
+  ReportBody,
+  requestAction,
   requestStatus,
-  reschedule,
-  retryRequest,
+  unrelayed as unrelayedIds,
 } from "./lib/requests";
-import { serverMutation, serverQuery } from "./lib/server";
 
-export const action = serverMutation({
-  args: { action: v.string(), cfg: cfgValidator, id: v.string(), scheduleAt: v.optional(v.any()) },
-  handler: async (ctx, { action: name, cfg, id, scheduleAt }) => {
-    if (name === "cancel") {
-      const before = await requestDoc(ctx, id);
-      const result = await cancelRequest(ctx, id);
-      if (!("error" in result) && before && isPostKind(before.kind) && !result.stopped) {
-        await emitUndone(ctx, before.itemId, id, cfg.appUrl);
-      }
-      return result;
-    }
-    const row = await requestDoc(ctx, id);
-    if (!row) {
-      return fail("unknown request", 404);
-    }
-    if (name === "retry") {
-      return retryRequest(ctx, row);
-    }
-    if (name === "reschedule" && isPostKind(row.kind)) {
-      return reschedule(ctx, row, scheduleAt);
-    }
-    return fail("unknown action");
+const decodeReport = decodeLoose(ReportBody);
+
+export const action = mutation({
+  args: {
+    action: v.string(),
+    cfg: cfgValidator,
+    id: v.string(),
+    scheduleAt: v.optional(v.any()),
+    secret: v.string(),
   },
+  handler: (ctx, { action: name, cfg, id, scheduleAt, secret }) =>
+    runMutation(ctx, asServer(secret, asResult(requestAction(name, id, jsonOf(scheduleAt), cfg)))),
 });
 
 /** Agent cancel: same rules as the owner's Undo. */
-export const cancel = serverMutation({
-  args: { id: v.string() },
-  handler: (ctx, { id }) => cancelRequest(ctx, id),
+export const cancel = mutation({
+  args: { id: v.string(), secret: v.string() },
+  handler: (ctx, { id, secret }) => runMutation(ctx, asServer(secret, asResult(cancelRequest(id)))),
 });
 
-export const activity = serverQuery({ args: {}, handler: (ctx) => activityOf(ctx) });
-
-export const reorder = serverMutation({
-  args: { ids: v.any() },
-  handler: (ctx, { ids }) => reorderPosts(ctx, ids),
+export const activity = query({
+  args: { secret: v.string() },
+  handler: (ctx, { secret }) => runQuery(ctx, asServer(secret, activityOf)),
 });
 
-export const batch = serverMutation({
-  args: { count: v.number(), images: v.any(), text: v.string() },
-  handler: async (ctx, { count, images, text }) => {
-    const refs = refKeys(images);
-    const payload: JsonRecord = { count, text };
-    if (refs.length) {
-      payload.images = refs;
-    }
-    const requestId = await newRequest(ctx, { itemId: null, kind: "batch", payload });
-    return { ok: true as const, relay: true, requestId };
-  },
+export const reorder = mutation({
+  args: { ids: v.any(), secret: v.string() },
+  handler: (ctx, { ids, secret }) =>
+    runMutation(ctx, asServer(secret, asResult(reorderPosts(jsonOf(ids))))),
 });
 
-export const pending = serverQuery({
-  args: { appUrl: v.string() },
-  handler: (ctx, { appUrl }) => agentPending(ctx, appUrl),
+export const batch = mutation({
+  args: { count: v.number(), images: v.any(), secret: v.string(), text: v.string() },
+  handler: (ctx, { count, images, secret, text }) =>
+    runMutation(ctx, asServer(secret, newBatch({ count, images: jsonOf(images), text }))),
 });
 
-export const claim = serverMutation({
-  args: { id: v.string() },
-  handler: (ctx, { id }) => agentClaim(ctx, id),
+export const pending = query({
+  args: { appUrl: v.string(), secret: v.string() },
+  handler: (ctx, { appUrl, secret }) => runQuery(ctx, asServer(secret, agentPending(appUrl))),
 });
 
-export const report = serverMutation({
-  args: { body: v.any() },
-  handler: (ctx, { body }) => agentStatus(ctx, body ?? {}),
+export const claim = mutation({
+  args: { id: v.string(), secret: v.string() },
+  handler: (ctx, { id, secret }) => runMutation(ctx, asServer(secret, agentClaim(id))),
 });
 
-export const get = serverQuery({
-  args: { id: v.string() },
-  handler: (ctx, { id }) => requestStatus(ctx, id),
+export const report = mutation({
+  args: { body: v.any(), secret: v.string() },
+  handler: (ctx, { body, secret }) =>
+    runMutation(ctx, asServer(secret, asResult(Effect.flatMap(decodeReport(body), agentStatus)))),
 });
 
-export const ledger = serverQuery({ args: {}, handler: (ctx) => ledgerOf(ctx) });
+export const get = query({
+  args: { id: v.string(), secret: v.string() },
+  handler: (ctx, { id, secret }) => runQuery(ctx, asServer(secret, asResult(requestStatus(id)))),
+});
+
+export const ledger = query({
+  args: { secret: v.string() },
+  handler: (ctx, { secret }) => runQuery(ctx, asServer(secret, ledgerOf)),
+});
 
 /** For the pipeline webhook relay (PIPELINE_WEBHOOK_URL): a queued edit or batch request with its piece. */
-export const forRelay = serverQuery({
-  args: { id: v.string() },
-  handler: async (ctx, { id }) => {
-    const row = await requestDoc(ctx, id);
-    if (row?.status !== "queued" || !(row.kind === "edit" || row.kind === "batch")) {
-      return null;
-    }
-    const item = row.itemId
-      ? await ctx.db
-          .query("items")
-          .withIndex("byId", (q) => q.eq("id", row.itemId ?? ""))
-          .unique()
-      : null;
-    return {
-      id: row.id,
-      kind: row.kind,
-      num: item?.num ?? null,
-      payload: row.payload ?? {},
-      title: item?.title ?? null,
-    };
-  },
+export const forRelay = query({
+  args: { id: v.string(), secret: v.string() },
+  handler: (ctx, { id, secret }) => runQuery(ctx, asServer(secret, relayRequest(id))),
 });
 
-export const relayed = serverMutation({
-  args: { error: v.optional(v.string()), id: v.string() },
-  handler: async (ctx, { error, id }) => {
-    const row = await requestDoc(ctx, id);
-    if (!row) {
-      return;
-    }
-    if (error) {
-      await ctx.db.patch(row._id, {
-        result: `Webhook failed, retrying: ${error}`.slice(0, 300),
-        updatedAt: Date.now(),
-      });
-    } else if (row.status === "queued") {
-      await ctx.db.patch(row._id, { status: "sent", updatedAt: Date.now() });
-    }
-  },
+export const relayed = mutation({
+  args: { error: v.optional(v.string()), id: v.string(), secret: v.string() },
+  handler: (ctx, { error, id, secret }) =>
+    runMutation(ctx, asServer(secret, markRelayed(id, error))),
 });
 
 /** Cron: edit and batch requests the relay hasn't delivered yet (failed or never ran), oldest first. */
-export const unrelayed = serverQuery({
-  args: {},
-  handler: async (ctx) => {
-    const rows = await ctx.db
-      .query("requests")
-      .withIndex("byStatus", (q) => q.eq("status", "queued"))
-      .collect();
-    return rows
-      .filter(
-        (row) =>
-          (row.kind === "edit" || row.kind === "batch") && row.createdAt < Date.now() - 60_000,
-      )
-      .slice(0, 10)
-      .map((row) => row.id);
-  },
+export const unrelayed = query({
+  args: { secret: v.string() },
+  handler: (ctx, { secret }) => runQuery(ctx, asServer(secret, unrelayedIds)),
 });
