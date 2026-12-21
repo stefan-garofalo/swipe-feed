@@ -273,3 +273,31 @@ const WHERE = new Map([
 ]);
 
 export const whereText = (where: string) => WHERE.get(where) ?? where;
+
+/** Fact label for the request behind a details sheet (keeps post state separate from request history). */
+export const requestFactLabel = (request: Pick<Request, "kind">): string => {
+  if (request.kind === "batch") {
+    return "Batch request";
+  }
+  if (request.kind === "edit") {
+    return "Edit request";
+  }
+  if (request.kind === "thread") {
+    return "Thread request";
+  }
+  if (request.kind === "post") {
+    return "Post request";
+  }
+  return "Request";
+};
+
+/**
+ * Human line for a request in the details sheet: status words + when it last changed.
+ * Never raw `edit · done` next to a Scheduled post badge.
+ */
+export const detailRequestLine = (
+  request: Pick<Request, "kind" | "status" | "updated">,
+): string => {
+  const label = LABELS.get(request.kind)?.get(request.status) ?? request.status;
+  return `${label} · ${formatAgo(request.updated)}`;
+};

@@ -1,9 +1,12 @@
 export {
+  attachedCaption,
   captionHint,
+  captionLabel,
   captionOptions,
   cardLine,
   cardName,
   cardThumb,
+  detailMedia,
   quoteHref,
   REGEN_STEPS,
   regenStage,
@@ -31,10 +34,12 @@ export type {
 } from "./model/writes";
 export {
   activityTabs,
+  detailRequestLine,
   isLater,
   isLiveEdit,
   isPostKind,
   mayBeOnX,
+  requestFactLabel,
   requestStatus,
   requestTitle,
   rowAction,

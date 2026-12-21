@@ -197,3 +197,27 @@ export const cardThumb = (card: Card) => {
 export const captionOptions = (alts: readonly string[], caption: string) => [
   ...new Set(alts.filter((alt) => alt !== "" && alt !== caption)),
 ];
+
+/**
+ * Caption that will go out (or went out): the decision's pick when the card is approved, else the draft's caption.
+ * The details sheet must not fall back to the title here — that is already the piece name.
+ */
+export const attachedCaption = (item: Pick<DetailItem, "caption" | "decision">): string => {
+  const picked = item.decision?.caption?.trim() ?? "";
+  return picked === "" ? item.caption : picked;
+};
+
+/** What the details sheet calls the caption, from where the card is now. */
+export const captionLabel = (where: string): string => {
+  if (where === "posting" || where === "queued" || where === "scheduled") {
+    return "Scheduled caption";
+  }
+  if (where === "done" || where === "posted") {
+    return "Posted caption";
+  }
+  return "Caption";
+};
+
+/** Picture the details sheet shows: full media, or the thumb when that is all there is. */
+export const detailMedia = (item: Pick<DetailItem, "media" | "thumb">): string | null =>
+  item.media ?? item.thumb;

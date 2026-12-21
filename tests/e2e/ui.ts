@@ -580,6 +580,14 @@ const phoneRegeneration = async (page: Page) => {
     (await page.getByTestId("detail-where").getAttribute("data-where")) === "queue",
     "details: the revised card is in the swipe queue",
   );
+  report(
+    await appears(page.getByTestId("detail-caption")),
+    "details: the attached caption is visible",
+  );
+  report(
+    ((await page.getByTestId("detail-request").textContent()) ?? "").includes("Revised"),
+    "details: edit history is labeled separately from post state",
+  );
   await page.getByTestId("detail-post").click();
   report(
     await appears(page.getByTestId("post-sheet")),
@@ -635,6 +643,10 @@ const phonePostNow = async (page: Page) => {
   report(
     (await page.getByTestId("detail-where").getAttribute("data-where")) === "posted",
     "details: Posted",
+  );
+  report(
+    ((await page.getByTestId("detail-caption").textContent()) ?? "").includes("Posted caption"),
+    "details: the posted caption is labeled and visible",
   );
   await closeDetail(page);
   // The plan and the accounts sit at the top of Activity.

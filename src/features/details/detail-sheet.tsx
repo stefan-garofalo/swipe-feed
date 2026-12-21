@@ -1,20 +1,33 @@
 "use client";
-// The details sheet any Activity row opens: the card itself (media, caption), where it is now, its live regeneration
-// state, the facts (piece, guidance, what the agent said, the request), and the actions that fit. Everything updates
-// live while it is open.
+// The details sheet any Activity row opens: the card itself (media, caption, caption proposals), where the post is now,
+// its live regeneration state, the facts (piece, guidance, what the agent said, the edit/request history), and the
+// actions that fit. Post schedule/status stays separate from past request history. Everything updates live while open.
+import { CopyIcon } from "lucide-react";
+import { useState } from "react";
 import {
+  attachedCaption,
+  captionHint,
+  captionLabel,
+  captionOptions,
   CardBadges,
   CardMedia,
   cardName,
+  detailMedia,
+  detailRequestLine,
   QuoteSnippet,
   RegenStatus,
   RejectionNote,
+  requestFactLabel,
   whereText,
 } from "@/entities/feed";
 import type { Detail, DetailItem, Regen, Request } from "@/entities/feed";
+import { copyText } from "@/modules/device";
 import { Panel } from "@/modules/overlay";
 import { formatAgo, formatMoment } from "@/modules/time";
+import { toast } from "sonner";
 import { Badge } from "@/ui/badge";
+import { Button } from "@/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/ui/dialog";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/ui/empty";
 import { Separator } from "@/ui/separator";
 import { Skeleton } from "@/ui/skeleton";
@@ -66,8 +79,134 @@ const Fact = ({ label, value }: { readonly label: string; readonly value: string
     </div>
   );
 
-const requestLine = (request: Request | null) =>
-  request === null ? null : `${request.kind} · ${request.status} · ${formatAgo(request.updated)}`;
+const copyValue = async (text: string) => {
+  if (await copyText(text)) {
+    toast("Copied");
+  } else {
+    toast.error("Could not copy");
+  }
+};
+
+const CopyableText = ({
+  label,
+  testId,
+  text,
+}: {
+  readonly label: string;
+  readonly testId: string;
+  readonly text: string;
+}) => (
+  <div className="flex flex-col gap-0.5" data-testid={testId}>
+    <div className="flex items-center justify-between gap-2">
+      <span className="text-xs text-muted-foreground">{label}</span>
+      <Button
+        aria-label={`Copy ${label.toLowerCase()}`}
+        className="size-8 shrink-0"
+        data-testid={`${testId}-copy`}
+        onClick={() => {
+          void copyValue(text);
+        }}
+        size="icon"
+        variant="ghost"
+      >
+        <CopyIcon />
+      </Button>
+    </div>
+    <p className="text-sm whitespace-pre-wrap">{text}</p>
+  </div>
+);
+
+const MediaPreview = ({ item }: { readonly item: DetailItem }) => {
+  const [zoomed, setZoomed] = useState(false);
+  const media = detailMedia(item);
+  if (media === null) {
+    return null;
+  }
+  const ratio = item.aspect === null || item.aspect <= 0 ? 1 : 1 / item.aspect;
+  const source = { aspect: item.aspect, kind: item.kind, media, thumb: item.thumb };
+  return (
+    <>
+      <button
+        aria-label="View media full size"
+        className="mx-auto w-full max-w-md cursor-zoom-in overflow-hidden rounded-xl bg-black text-left"
+        data-testid="detail-media"
+        onClick={() => {
+          setZoomed(true);
+        }}
+        style={{ aspectRatio: String(Math.max(0.6, Math.min(ratio, 1.8))) }}
+        type="button"
+      >
+        <CardMedia controls={item.kind === "video"} fallback={item.title} source={source} />
+      </button>
+      <Dialog onOpenChange={setZoomed} open={zoomed}>
+        <DialogContent
+          className="max-w-lg gap-3 p-3 sm:max-w-xl"
+          data-testid="detail-media-zoom"
+          showCloseButton
+        >
+          <DialogHeader className="sr-only">
+            <DialogTitle>Media</DialogTitle>
+            <DialogDescription>Full-size preview of this card media</DialogDescription>
+          </DialogHeader>
+          <div
+            className="relative w-full overflow-hidden rounded-lg bg-black"
+            style={{ aspectRatio: String(Math.max(0.6, Math.min(ratio, 1.8))) }}
+          >
+            <CardMedia
+              autoPlay
+              controls={item.kind === "video"}
+              fallback={item.title}
+              source={source}
+            />
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+};
+
+const CaptionBlock = ({ item }: { readonly item: DetailItem }) => {
+  const caption = attachedCaption(item);
+  const options = captionOptions(item.alts, caption);
+  const label = captionLabel(item.where);
+  return (
+    <div className="flex flex-col gap-3">
+      {caption === "" ? (
+        <p className="text-base text-muted-foreground italic" data-testid="detail-caption-hint">
+          {captionHint(item)}
+        </p>
+      ) : (
+        <CopyableText label={label} testId="detail-caption" text={caption} />
+      )}
+      {options.length > 0 && (
+        <div className="flex flex-col gap-2" data-testid="detail-alts">
+          <span className="text-xs text-muted-foreground">Caption proposals</span>
+          {options.map((option) => (
+            <div
+              className="flex items-start justify-between gap-2 rounded-lg border px-3 py-2"
+              data-testid="detail-alt"
+              key={option}
+            >
+              <p className="text-sm whitespace-pre-wrap">{option}</p>
+              <Button
+                aria-label="Copy caption proposal"
+                className="size-8 shrink-0"
+                data-testid="detail-alt-copy"
+                onClick={() => {
+                  void copyValue(option);
+                }}
+                size="icon"
+                variant="ghost"
+              >
+                <CopyIcon />
+              </Button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
 
 const ItemBody = ({
   detail,
@@ -81,31 +220,24 @@ const ItemBody = ({
   const { request } = detail;
   const when = whenOf(item, request, timeZone);
   const regen = item.where === "edit" || item.where === "queue" ? regenOf(request) : null;
-  const ratio = item.aspect === null || item.aspect <= 0 ? 1 : 1 / item.aspect;
   return (
     <div className="flex flex-col gap-4">
-      {item.media !== null && (
-        <div
-          className="mx-auto w-full max-w-md overflow-hidden rounded-xl bg-black"
-          style={{ aspectRatio: String(Math.max(0.6, Math.min(ratio, 1.8))) }}
-        >
-          <CardMedia controls fallback={item.title} source={item} />
+      <MediaPreview item={item} />
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs text-muted-foreground">Post</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge
+            data-testid="detail-where"
+            data-where={item.where}
+            variant={item.where === "failed" ? "destructive" : "secondary"}
+          >
+            {whereText(item.where)}
+            {when === "" ? "" : ` · ${when}`}
+          </Badge>
+          <CardBadges card={item} />
         </div>
-      )}
-      <p className="text-base whitespace-pre-wrap">
-        {[item.caption, item.title].find((text) => text !== "") ?? "No caption yet"}
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <Badge
-          data-testid="detail-where"
-          data-where={item.where}
-          variant={item.where === "failed" ? "destructive" : "secondary"}
-        >
-          {whereText(item.where)}
-          {when === "" ? "" : ` · ${when}`}
-        </Badge>
-        <CardBadges card={item} />
       </div>
+      <CaptionBlock item={item} />
       {regen !== null && <RegenStatus regen={regen} />}
       <RejectionNote rejection={item.rejection} />
       <QuoteSnippet card={item} />
@@ -117,7 +249,12 @@ const ItemBody = ({
           value={request?.kind === "edit" ? request.payload.text : null}
         />
         <Fact label="Agent" value={request?.result ?? item.decision?.error ?? null} />
-        <Fact label="Request" value={requestLine(request)} />
+        {request !== null && (
+          <div className="flex flex-col gap-0.5" data-testid="detail-request">
+            <dt className="text-xs text-muted-foreground">{requestFactLabel(request)}</dt>
+            <dd className="text-sm whitespace-pre-wrap">{detailRequestLine(request)}</dd>
+          </div>
+        )}
         <Fact label="Quote" value={item.quote?.url ?? null} />
       </dl>
     </div>
@@ -171,11 +308,17 @@ const RequestBody = ({ detail }: { readonly detail: Detail }) => {
   }
   const facts = requestFacts(request, thread?.status ?? "");
   const parts = (thread?.parts ?? []).map((part, index) => `${index + 1}. ${part.text}`).join("\n");
+  const history = request === null ? `${facts.kind} · ${facts.status}` : detailRequestLine(request);
   return (
     <div className="flex flex-col gap-4">
-      <Badge data-testid="detail-where" data-where={facts.status} variant="secondary">
-        {facts.kind} · {facts.status}
-      </Badge>
+      <div className="flex flex-col gap-1.5">
+        <span className="text-xs text-muted-foreground">
+          {request === null ? "Request" : requestFactLabel(request)}
+        </span>
+        <Badge data-testid="detail-where" data-where={facts.status} variant="secondary">
+          {history}
+        </Badge>
+      </div>
       <dl className="flex flex-col gap-3">
         <Fact label="Brief" value={facts.brief} />
         <Fact label="Images" value={facts.images} />
