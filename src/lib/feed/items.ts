@@ -2,7 +2,7 @@
 // Ported from site/worker/index.js with the same semantics.
 import { and, asc, count, desc, eq, inArray, isNull, max, notInArray, sql } from 'drizzle-orm';
 import type { DB } from '../db';
-import { decisions, items, kv, media, requests, threads, type Quote } from '../db/schema';
+import { decisions, items, kv, media, rejectionReasons, requests, threads, type Quote } from '../db/schema';
 import { iso, now } from '../clock';
 import { env } from '../env';
 import { bad, json } from '../http';
@@ -10,6 +10,7 @@ import { quoteUrl, xLength } from '../x/text';
 import { resolveWhen } from '../schedule/service';
 import { notifyNewDrafts } from '../push';
 import { itemOut, kvGet, newRequest, refKeys, threadOut } from './common';
+import { clearRejection, rejectionOut, saveRejectionForPass } from './rejections';
 import { requestAction } from './requests';
 
 /** Undecided first (restored ones on top, then newest), then the ones sent to Later, oldest deferral first. Draft threads lead. */
@@ -84,11 +85,21 @@ export async function skipped(db: DB, url: URL) {
   const offset = Math.max(0, parseInt(url.searchParams.get('offset') || '', 10) || 0), limit = 50;
   const where = and(eq(decisions.status, 'pass'), isNull(decisions.requestId));
   const [rows, [cnt]] = await Promise.all([
-    db.select({ i: items, at: decisions.updatedAt, note: decisions.note }).from(decisions).innerJoin(items, eq(items.id, decisions.itemId))
+    db.select({ i: items, at: decisions.updatedAt, note: decisions.note, rej: rejectionReasons }).from(decisions)
+      .innerJoin(items, eq(items.id, decisions.itemId))
+      .leftJoin(rejectionReasons, eq(rejectionReasons.itemId, decisions.itemId))
       .where(where).orderBy(desc(decisions.updatedAt), desc(items.num)).limit(limit).offset(offset),
     db.select({ n: count() }).from(decisions).innerJoin(items, eq(items.id, decisions.itemId)).where(where),
   ]);
-  return json({ items: rows.map(r => ({ ...itemOut(r.i), skippedAt: iso(r.at), imported: r.note === 'imported' })), total: cnt?.n || 0, offset, limit });
+  return json({
+    items: rows.map(r => ({
+      ...itemOut(r.i),
+      skippedAt: iso(r.at),
+      imported: r.note === 'imported',
+      rejection: r.rej ? rejectionOut(r.rej) : null,
+    })),
+    total: cnt?.n || 0, offset, limit,
+  });
 }
 
 /** Restore a skipped item: only a 'pass' decision with no request is deleted, so posted/queued/edit items can't be touched. */
@@ -96,6 +107,7 @@ export async function restore(db: DB, b: { id?: unknown }) {
   const id = String(b.id ?? ''), t = now();
   const del = await db.delete(decisions).where(and(eq(decisions.itemId, id), eq(decisions.status, 'pass'), isNull(decisions.requestId))).returning({ id: decisions.itemId });
   if (!del.length) return bad('not a skipped item (posted or in progress?)', 409);
+  await clearRejection(db, id);
   // restored_at keeps the agent's sync from re-importing an old skip mark for it
   const [item] = await db.update(items).set({ restoredAt: t, deferredAt: null }).where(eq(items.id, id)).returning();
   return json({ ok: true, item: item && itemOut(item) });
@@ -112,7 +124,9 @@ export async function decide(db: DB, b: Record<string, any>) {
   const t = now();
   if (b.action === 'pass') {
     await setDecision(db, { itemId: item.id, status: 'pass', version: item.version, updatedAt: t });
-    return json({ ok: true });
+    const reason = typeof b.reason === 'string' ? b.reason : '';
+    const rejection = reason.trim() ? await saveRejectionForPass(db, item.id, reason) : null;
+    return json({ ok: true, ...(rejection ? { rejection } : {}) });
   }
   if (b.action === 'undo') {
     const [d] = await db.select().from(decisions).where(eq(decisions.itemId, item.id));
@@ -122,6 +136,7 @@ export async function decide(db: DB, b: Record<string, any>) {
       if (!c.ok) return c;
     }
     await db.delete(decisions).where(eq(decisions.itemId, item.id));
+    await clearRejection(db, item.id);
     await db.update(items).set({ deferredAt: null }).where(eq(items.id, item.id));
     return json({ ok: true });
   }

@@ -81,6 +81,17 @@ export default function FeedApp() {
         <h2>Skipped<button className="x" data-close="">Done</button></h2>
         <div className="list" id="skipList"></div>
       </section>
+      <section className="sheet" id="shReject">
+        <div className="grab"></div>
+        <h2 id="rejTitle">Why skip?<button className="x" id="rejClose">Skip</button></h2>
+        <textarea id="rejTxt" {...tx} rows={3} placeholder="Optional — what was wrong with the idea, visual, or caption?"></textarea>
+        <div className="rejacts"><button className="pill" id="rejSkip">Skip</button><button className="primary" id="rejSave">Save</button></div>
+      </section>
+      <div className="rejectbar" id="rejectBar" hidden>
+        <div className="rejectbar-h"><span>Why skip? <em>optional</em></span><button type="button" id="rbX" aria-label="Dismiss">×</button></div>
+        <textarea id="rbTxt" {...tx} rows={2} placeholder="Idea, visual, or caption — what was off?"></textarea>
+        <div className="rejacts"><button className="pill" id="rbSkip">Skip</button><button className="primary" id="rbSave">Save</button></div>
+      </div>
       <section className="sheet" id="shThread">
         <h2><input id="tTitle" aria-label="Thread name" autoComplete="off" /><span id="tSaved"></span><button className="x" id="tClose">Done</button></h2>
         <div id="tParts"></div>

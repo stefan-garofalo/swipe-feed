@@ -9,12 +9,14 @@
 //   feed ack <id> <working|done|failed> ["summary"]
 //   feed refs <id>                     download a request's reference images to refs/<id>/
 //   feed ledger [file]                 what went out to X, as posted-ledger.json (analytics/lib/from_feed.py reads it)
+//   feed rejections [--status open|settled|all]   open rejection reasons (default open) with item context
+//   feed settle <id>... [--note "..."] mark rejection reasons settled (id = rejection id or item id)
 import fs from 'node:fs';
 import path from 'node:path';
 import { api, die, download, findPiece, pieceDirs, PIECES, ROOT } from './lib.mjs';
 import { publish } from './publish-draft.mjs';
 
-const USAGE = 'usage: feed new <slug> [--batch name] | publish <piece>... | --all | thread put <id> <file.json> | thread get <id> | pending | take <id> | ack <id> <status> [summary] | refs <id> | ledger [file]';
+const USAGE = 'usage: feed new <slug> [--batch name] | publish <piece>... | --all | thread put <id> <file.json> | thread get <id> | pending | take <id> | ack <id> <status> [summary] | refs <id> | ledger [file] | rejections [--status open|settled|all] | settle <id>... [--note "..."]';
 const [cmd, ...rest] = process.argv.slice(2), [a, b, c] = rest;
 
 if (cmd === 'new') {
@@ -64,4 +66,24 @@ if (cmd === 'new') {
 } else if (cmd === 'ledger') {
   const l = await api('/api/agent/ledger');
   if (a) { fs.writeFileSync(a, JSON.stringify(l, null, 1)); console.log(`wrote ${Object.keys(l).length} entries to ${a}`); } else console.log(JSON.stringify(l, null, 1));
+} else if (cmd === 'rejections') {
+  const i = rest.indexOf('--status');
+  const status = i >= 0 ? (rest[i + 1] || die('usage: feed rejections [--status open|settled|all]')) : 'open';
+  const { rejections } = await api('/api/agent/rejections?status=' + encodeURIComponent(status));
+  for (const r of rejections) {
+    console.log(JSON.stringify({
+      id: r.id, itemId: r.itemId, status: r.status, reason: r.reason,
+      title: r.title, batch: r.batch, caption: r.caption, num: r.num,
+      settledAt: r.settledAt, settlementNote: r.settlementNote, createdAt: r.createdAt,
+    }));
+  }
+  if (!rejections.length) console.log('nothing ' + (status === 'all' ? 'recorded' : status));
+} else if (cmd === 'settle') {
+  const noteIdx = rest.indexOf('--note');
+  const note = noteIdx >= 0 ? rest[noteIdx + 1] : undefined;
+  if (noteIdx >= 0 && note == null) die('usage: feed settle <id>... [--note "..."]');
+  const ids = rest.filter((x, i) => x !== '--note' && i !== noteIdx + 1);
+  if (!ids.length) die('usage: feed settle <id>... [--note "..."]');
+  const r = await api('/api/agent/rejections/settle', { method: 'POST', body: { ids, ...(note != null ? { note } : {}) } });
+  console.log(JSON.stringify({ settled: r.settled, alreadySettled: r.alreadySettled, rejections: r.rejections }));
 } else die(USAGE);

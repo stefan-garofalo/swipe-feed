@@ -216,3 +216,21 @@ body.grid footer,body.grid .hint{display:none}
 #xRow,#pushRow{border-bottom:1px solid #1c1c1c}
 #xRow small.bad,#pushWho.bad{color:#fbbf24}
 #pushWho.hint{color:var(--mu)}
+/* optional rejection reason after skip — sits above the toast, does not block swiping */
+.rejectbar{position:fixed;left:50%;bottom:calc(150px + env(safe-area-inset-bottom));transform:translateX(-50%);width:min(560px,calc(100% - 24px));z-index:19;background:#141414;border:1px solid #1f1f1f;border-radius:16px;padding:12px 14px;box-shadow:0 12px 40px rgba(0,0,0,.55)}
+.rejectbar[hidden]{display:none!important}
+.rejectbar-h{display:flex;align-items:center;gap:8px;margin:0 0 8px;font-size:14px;font-weight:600}
+.rejectbar-h em{font-style:normal;font-weight:400;color:var(--mu)}
+.rejectbar-h button{margin-left:auto;width:28px;height:28px;border-radius:14px;color:var(--mu);font-size:18px;line-height:1}
+.rejectbar textarea{min-height:64px;font-size:15px;margin:0}
+.rejacts{display:flex;gap:10px;margin-top:10px;align-items:center}
+.rejacts .pill{flex:0 0 auto;padding:10px 16px}
+.rejacts .primary{flex:1;margin-top:0;padding:12px}
+#shReject .rejacts{margin-top:14px}
+.row .rej{font-size:13px;color:#cfcfcf;margin-top:4px;white-space:normal;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;line-height:1.35}
+.row .rst{display:inline-block;font-size:11px;font-weight:600;letter-spacing:.3px;text-transform:uppercase;border-radius:6px;padding:1px 6px;margin-right:6px;vertical-align:1px}
+.row .rst.open{background:#346bf1;color:#fff}
+.row .rst.settled{background:#262626;color:var(--mu)}
+.row .sn{font-size:12px;color:var(--mu);margin-top:2px;white-space:normal}
+.row .acts{display:flex;flex-direction:column;gap:6px;flex:0 0 auto;align-items:stretch}
+.row .acts .a{text-align:center}

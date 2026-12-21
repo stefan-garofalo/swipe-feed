@@ -140,9 +140,26 @@ export const pushSubscriptions = pgTable('push_subscriptions', {
   updatedAt: ts('updated_at').notNull(),
 });
 
+// Optional feedback when the owner skips a draft. One row per item; re-skip after undo upserts and reopens as 'open'.
+export type RejectionStatus = 'open' | 'settled';
+export const rejectionReasons = pgTable('rejection_reasons', {
+  id: text('id').primaryKey(),
+  itemId: text('item_id').notNull(),
+  reason: text('reason').notNull(),
+  status: text('status').$type<RejectionStatus>().notNull().default('open'), // open | settled
+  createdAt: ts('created_at').notNull(),
+  updatedAt: ts('updated_at').notNull(),
+  settledAt: ts('settled_at'),
+  settlementNote: text('settlement_note'),
+}, t => [
+  uniqueIndex('rejection_reasons_item').on(t.itemId),
+  index('rejection_reasons_status').on(t.status, t.createdAt),
+]);
+
 export type Item = typeof items.$inferSelect;
 export type Decision = typeof decisions.$inferSelect;
 export type Request = typeof requests.$inferSelect;
 export type Thread = typeof threads.$inferSelect;
 export type XPost = typeof xPosts.$inferSelect;
 export type PushSubscription = typeof pushSubscriptions.$inferSelect;
+export type RejectionReason = typeof rejectionReasons.$inferSelect;

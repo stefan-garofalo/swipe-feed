@@ -4,6 +4,7 @@ import { bad, json, readBody } from './http';
 import {
   agentDeleteItem, agentItem, agentListItems, agentPatchItem, agentQueue, agentXStatus, type AgentPatch,
 } from './feed/agent-api';
+import { agentListRejections, agentSettleRejections } from './feed/rejections';
 
 const PROTOCOL = '2024-11-05';
 const SERVER = { name: 'swipe-feed', version: '1.0.0' };
@@ -74,6 +75,30 @@ const TOOLS = [
     description: 'X account connection status (connected, username, dry run, media scope).',
     inputSchema: { type: 'object', properties: {} },
   },
+  {
+    name: 'list_rejections',
+    description: 'List rejection reasons Stefan left on skipped drafts (reason text + item context). Filter by status: open (default), settled, or all.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        status: { type: 'string', description: 'open | settled | all (default open)' },
+        limit: { type: 'number' },
+        offset: { type: 'number' },
+      },
+    },
+  },
+  {
+    name: 'settle_rejections',
+    description: 'Mark rejection reasons settled after absorbing the feedback. Pass rejection ids and/or item ids; optional note describing what changed.',
+    inputSchema: {
+      type: 'object',
+      required: ['ids'],
+      properties: {
+        ids: { type: 'array', items: { type: 'string' }, description: 'Rejection reason ids and/or item ids' },
+        note: { type: 'string', description: 'What the agent changed after reading the feedback' },
+      },
+    },
+  },
 ] as const;
 
 function rpcResult(id: RpcId | undefined, result: unknown) {
@@ -110,6 +135,15 @@ async function toolCall(db: DB, name: string, args: Record<string, unknown>) {
       return agentQueue(db);
     case 'get_x_status':
       return agentXStatus(db);
+    case 'list_rejections': {
+      const u = new URL('http://local/api/agent/rejections');
+      for (const k of ['status', 'limit', 'offset'] as const) {
+        if (args[k] != null && args[k] !== '') u.searchParams.set(k, String(args[k]));
+      }
+      return agentListRejections(db, u);
+    }
+    case 'settle_rejections':
+      return agentSettleRejections(db, { ids: args.ids, note: args.note });
     default:
       return bad(`unknown tool: ${name}`, 404);
   }
