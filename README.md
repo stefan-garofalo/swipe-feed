@@ -9,7 +9,7 @@ A phone app for reviewing drafted posts for X, set up for [@stefangarofalo](http
 - **Plus:** ask your agent for a new batch.
 - **Make a thread:** tick several drafts, then edit, reorder and post them as one X thread.
 - **Undo:** works until the post is handed to X, even while media is uploading. A thread that is partly up stops instead; Retry finishes it.
-- **Activity:** every request, live. Tap any row to open its card: in the feed if it is there, otherwise a details sheet with what you can do next.
+- **Activity:** every request, live. Tap any row for its details sheet: the card, where it is now, and what you can do next (including opening it in the feed).
 
 On a desktop browser there is also a grid view of every draft, and the arrow keys work: left skips, right posts, up is later, down is edit. On iPhone, add it to the home screen for a full-screen app.
 
@@ -17,20 +17,24 @@ On a desktop browser there is also a grid view of every draft, and the arrow key
  your content agent ──> pieces/NNN/meta.json + media
                               │  node scripts/feed.mjs publish NNN
                               ▼
- Phone app  <──>  Next.js on Vercel  ──>  X API v2 (OAuth 2.0)
-     ▲  live          │   ▲              posts, media, quotes, threads
-     └── Convex <─────┘   └── edit / batch requests: GET /api/agent/pending
-         (data, live         Vercel Cron every 5 min: GET /api/cron/publish
-          queries) ──> signed agent webhooks (AGENT_WEBHOOK_URL)
-         Vercel Blob: media
+ Phone app  ── tokens, follow-up ──>  Next.js on Vercel  ──>  X API v2 (OAuth 2.0)
+   │   ▲                                 │   ▲              posts, media, quotes, threads
+   │   │ live queries                    │   └── edit / batch requests: GET /api/agent/pending
+   │   │                                 │       Vercel Cron: GET /api/cron/publish
+   ▼   │ owner writes                    ▼
+  Convex  <──────────────────────────────┘
+  (data, rules, live queries) ──> signed agent webhooks (AGENT_WEBHOOK_URL)
+  Vercel Blob: media
 ```
+
+The phone reads Convex live and writes to it directly, with short-lived tokens from the app; the server calls Convex for everything else. [docs/how-it-works.md](docs/how-it-works.md) has the parts, the flows and the API.
 
 The repo also has an analytics app for your own X posts ([analytics/](analytics)) and an Android wrapper ([android/](android)). It doesn't include a content pipeline: anything that produces a media file (or just text) and a `meta.json` works. [skills/stefan-x-playbook](skills/stefan-x-playbook/SKILL.md) is the brief for your drafting agent.
 
 ## Deploy on Vercel
 
 1. **Import the repo** in Vercel. The Next.js app is at the root; no settings to change.
-2. **Add Convex**: create a project at [convex.dev](https://convex.dev) (or add the Convex integration in Vercel's Marketplace). In the Convex dashboard, Settings > Deploy keys, create a **production deploy key** and set it in Vercel as `CONVEX_DEPLOY_KEY` (Production; add a preview deploy key for Preview if you use previews). [vercel.json](vercel.json) builds with `npx convex deploy --cmd 'npm run build'`, which pushes the schema and functions and sets `NEXT_PUBLIC_CONVEX_URL` for the build.
+2. **Add Convex**: create a project at [convex.dev](https://convex.dev) (or add the Convex integration in Vercel's Marketplace). In the Convex dashboard, Settings > Deploy keys, create a **production deploy key** and set it in Vercel as `CONVEX_DEPLOY_KEY` (Production; add a preview deploy key for Preview if you use previews). [vercel.json](vercel.json) builds with `node scripts/vercel-build.mjs`: with `CONVEX_DEPLOY_KEY` set it runs `npx convex deploy --cmd 'npm run build'`, which pushes the schema and functions and sets `NEXT_PUBLIC_CONVEX_URL` for the build; without it, a plain `npm run build`.
 3. **Add a Blob store** (Project > Storage > Blob). Connecting it sets `BLOB_READ_WRITE_TOKEN`. A private store is the default (`BLOB_ACCESS=private`); media is then served only through the signed-in `/api/media/...` route.
 4. **Set the environment variables** from [.env.example](.env.example) in Vercel: at least `OWNER_PASSCODE`, `SESSION_SECRET`, `AGENT_TOKEN`, `CRON_SECRET`, `CONVEX_SERVER_SECRET`, and `X_DRY_RUN=true` for the first run. Then set the [Convex environment](#convex-environment) (the same `CONVEX_SERVER_SECRET`, and the agent webhook).
 5. **Deploy**, open the URL, sign in with your passcode, and on iPhone use Share > Add to Home Screen.
@@ -41,9 +45,9 @@ The repo also has an analytics app for your own X posts ([analytics/](analytics)
 
 ### Scheduled posting
 
-[vercel.json](vercel.json) runs `GET /api/cron/publish` every 5 minutes. Vercel sends `Authorization: Bearer $CRON_SECRET`; anything else gets a 401. Each run publishes due posts and threads, recovers runs that died mid-flight, and retries webhook relays. "Post now" doesn't wait for the cron: it publishes from the same request once the undo window ends (Next.js `after()`).
+[vercel.json](vercel.json) runs `GET /api/cron/publish` once a day (`0 14 * * *`), because Vercel's Hobby plan only allows daily cron jobs. Vercel sends `Authorization: Bearer $CRON_SECRET`; anything else gets a 401. Each run publishes due posts and threads, recovers runs that died mid-flight, and retries webhook relays. "Post now" doesn't wait for the cron: after the phone records it, it calls `POST /api/follow-up`, which publishes from that function once the undo window ends (Next.js `after()`).
 
-Vercel's Hobby plan only allows daily cron jobs. On Hobby, change the schedule to `0 14 * * *` and point an external scheduler (GitHub Actions, cron-job.org) at `https://<your-app>/api/cron/publish` every 5 minutes with the same bearer header:
+Scheduled posts need the publisher every 5 minutes. On Pro, change the schedule to `*/5 * * * *`. On Hobby, point an external scheduler (GitHub Actions, cron-job.org) at `https://<your-app>/api/cron/publish` every 5 minutes with the same bearer header:
 
 ```
 curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://your-app.vercel.app/api/cron/publish
@@ -81,7 +85,7 @@ Access tokens last about 2 hours. The publisher refreshes them with the refresh 
 
 On iPhone, if the home-screen app finishes the X sign-in in Safari, that's fine: the callback is matched by its one-time `state` (kept server-side for 10 minutes), not by your session cookie.
 
-Your X API plan must allow posting and media upload. The client ([src/lib/x/client.ts](src/lib/x/client.ts)) uses only v2 endpoints with `Authorization: Bearer <user access token>`:
+Your X API plan must allow posting and media upload. The client ([src/server/integrations/x/client.ts](src/server/integrations/x/client.ts)) uses only v2 endpoints with `Authorization: Bearer <user access token>`:
 
 | What                               | Endpoint                                                                                                                  |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
@@ -187,7 +191,7 @@ Set these on the Convex deployment (dashboard > Settings > Environment Variables
 
 | Name                   | Value                                                                                                                                                                                  |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CONVEX_SERVER_SECRET` | The same value as in Vercel: 32+ random characters (`openssl rand -hex 32`). Every function the server calls checks it; the browser's view tokens are signed with it.                  |
+| `CONVEX_SERVER_SECRET` | The same value as in Vercel: 32+ random characters (`openssl rand -hex 32`). Every function the server calls checks it; the phone's view and owner tokens are signed with it.          |
 | `AGENT_WEBHOOK_URL`    | Where your agent receives events. Defaults to the CMO agent's automation, `https://api2.cursor.sh/automations/webhook/1f9929fd-04dc-59cc-917a-3786b139cbe4`; set it to send elsewhere. |
 | `AGENT_WEBHOOK_SECRET` | The shared secret your agent uses to check `X-Swipe-Feed-Signature`. Unset: nothing is sent (deliveries are recorded as `skipped`), because webhooks are never sent unsigned.          |
 
@@ -219,13 +223,20 @@ npm run dev                    # in a second terminal
 ## Tests
 
 ```
-npm run typecheck
-npm test            # unit + integration tests on an in-memory Convex (convex-test); X is mocked
+npm run typecheck   # the app, scripts/ (scripts/tsconfig.json) and the service worker (public/tsconfig.json)
+npm test            # Vitest + @effect/vitest on an in-memory Convex (convex-test); X is a fake HTTP server
 npm run lint        # the managed oxlint policy (.devpunks/settings.json)
 npm run build
 ```
 
-The tests cover the hot-hours scheduler (including DST), the OAuth 2.0 flow (PKCE against RFC 7636's example, code exchange, rotating refresh, concurrent refresh, revoked tokens), the X client (chunked upload, STATUS polling, error classes), the publisher's duplicate guards (overlapping runs, undo races, unknown outcomes, threads resuming), the feed semantics, regenerated cards returning to the queue, rejection reasons, signed webhook delivery and retries, the Convex auth boundaries, and the Neon import. [tests/e2e/ui.mjs](tests/e2e/ui.mjs) drives the running app in a headless browser on phone and desktop sizes, including the live regeneration states; start the app with `X_DRY_RUN=true` and `POST_NOW_HOLD_SECONDS=2` against a local Convex deployment first.
+The tests cover the hot-hours scheduler (including DST), the OAuth 2.0 flow (PKCE against RFC 7636's example, code exchange, rotating refresh, concurrent refresh, revoked tokens), the X client (chunked upload, STATUS polling, error classes), the publisher's duplicate guards (overlapping runs, undo races, unknown outcomes, threads resuming), the feed semantics, regenerated cards returning to the queue, rejection reasons, signed webhook delivery and retries, the Convex auth boundaries (server secret, view token, owner token), the phone's owner mutations, Web Push, the agent API and CLI, and the Neon import. [tests/support/app.ts](tests/support/app.ts) wires the app's services to the in-memory Convex with a fixed configuration.
+
+[tests/e2e/ui.ts](tests/e2e/ui.ts) drives the running app in a headless browser on phone and desktop sizes, including the live regeneration states. It seeds its own drafts through the agent API and posts nothing. Start the app in dry-run mode against a local Convex deployment, then run it with Node (`playwright-core` is a dev dependency; `CHROMIUM` points at a Chromium or headless-shell binary, `SHOTS=<dir>` saves a screenshot at each step):
+
+```
+X_DRY_RUN=true POST_NOW_HOLD_SECONDS=2 npm run dev
+BASE_URL=http://localhost:3000 OWNER_PASSCODE=... AGENT_TOKEN=... CHROMIUM=/path/to/chrome-headless-shell node tests/e2e/ui.ts
+```
 
 ## Analytics
 

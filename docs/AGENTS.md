@@ -14,7 +14,7 @@
 
 `docs/` holds the human-facing reference for operating the app: `how-it-works.md` (data flow, statuses, the HTTP and webhook contracts), `t3-code.md` (the T3 Code task that answers edit and batch requests) and screenshots under `images/`. Setup and deployment steps live in the root `README.md`; code-level rules live in the [Rule Registry](../.agents/rules/index.md).
 
-- Describe behavior the code has now. Name routes, env vars, CLI commands and payload fields exactly as they appear in `app/api/**`, `.env.example`, `scripts/feed.mjs` and `convex/lib/events.ts`.
+- Describe behavior the code has now. Name routes, env vars, CLI commands and payload fields exactly as they appear in `src/app/api/**`, `.env.example`, `scripts/feed.mjs` and `convex/lib/events.ts`.
 - Keep one home per fact: setup and env vars in `README.md`, contracts and statuses in `how-it-works.md`; link instead of repeating.
 - Write plain, short sentences for a reader setting the app up or wiring an agent to it.
 
