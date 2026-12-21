@@ -88,7 +88,8 @@ const agents = [
     ],
     boundaries: [
       "Keep the agent contract (`/api/agent/*`, `/api/mcp`, `scripts/feed.mjs`, the signed webhook payloads) compatible unless the parent asks for a breaking change.",
-      "Keep every auth check: owner cookie plus same-origin, agent bearer token, `CONVEX_SERVER_SECRET`, read-only view tokens.",
+      "Keep every auth check: owner cookie plus same-origin, agent bearer token, `CONVEX_SERVER_SECRET`, the phone's read-only view token and signed owner token.",
+      "Write Effect code that runs only at the Effect edges listed in `oxlint.local.ts`; keep `npm run lint` at 0 findings.",
       "Leave `analytics/`, `android/`, `pieces/` and `skills/` alone unless the task names them.",
     ],
     description:

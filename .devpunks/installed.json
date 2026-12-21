@@ -2,20 +2,25 @@
   "baseline": "2026.12.18-87bf2688",
   "dependencies": {
     ".": [
+      "@effect/eslint-plugin",
+      "@effect/tsgo",
       "@oxlint/plugins",
       "@punks/lints",
+      "@typescript-eslint/utils",
       "eslint",
       "eslint-plugin-jest",
       "eslint-plugin-react-you-might-not-need-an-effect",
       "lefthook",
       "oxfmt",
       "oxlint",
+      "tsrs",
       "ultracite"
     ]
   },
   "detectedPacks": [
     "debug",
     "docs",
+    "effect",
     "frontend",
     "misc",
     "nextjs",
@@ -26,6 +31,7 @@
     "requirements",
     "research",
     "security",
+    "shadcn",
     "subagents",
     "typescript",
     "verification"
@@ -37,6 +43,9 @@
     "harness",
     "hooks",
     "lint-bun-test-core",
+    "lint-effect-edge",
+    "lint-effect-no-barrel-imports",
+    "lint-effect-tsgo-recommended",
     "lint-next-core",
     "lint-next-leafmost-suspense",
     "lint-punks-anti-slop-transition",
@@ -52,6 +61,7 @@
     "pack-core",
     "pack-debug",
     "pack-docs",
+    "pack-effect",
     "pack-frontend",
     "pack-misc",
     "pack-nextjs",
@@ -94,6 +104,10 @@
     "skill-docs-ingest-phase",
     "skill-docs-onboarding",
     "skill-domain-modeling",
+    "skill-effect",
+    "skill-effect-backend-structure",
+    "skill-effect-recoverable-actions",
+    "skill-effect-service-design",
     "skill-emil-design-eng",
     "skill-find-animation-opportunities",
     "skill-finder-phase",
@@ -155,6 +169,7 @@
     "skill-writing-for-agents",
     "skill-writing-fragments",
     "skill-writing-shape",
+    "source-guide-effect",
     "source-guide-nextjs",
     "source-guide-react",
     "source-guides",
@@ -1534,6 +1549,114 @@
     ".agents/skills/domain-modeling/agents/openai.yaml": {
       "artifact": "copied",
       "item": "skill-domain-modeling"
+    },
+    ".agents/skills/effect-backend-structure/SKILL.md": {
+      "artifact": "copied",
+      "item": "skill-effect-backend-structure"
+    },
+    ".agents/skills/effect-backend-structure/agents/openai.yaml": {
+      "artifact": "copied",
+      "item": "skill-effect-backend-structure"
+    },
+    ".agents/skills/effect-backend-structure/references/layout.md": {
+      "artifact": "copied",
+      "item": "skill-effect-backend-structure"
+    },
+    ".agents/skills/effect-recoverable-actions/SKILL.md": {
+      "artifact": "copied",
+      "item": "skill-effect-recoverable-actions"
+    },
+    ".agents/skills/effect-recoverable-actions/agents/openai.yaml": {
+      "artifact": "copied",
+      "item": "skill-effect-recoverable-actions"
+    },
+    ".agents/skills/effect-recoverable-actions/references/flow-examples.md": {
+      "artifact": "copied",
+      "item": "skill-effect-recoverable-actions"
+    },
+    ".agents/skills/effect-recoverable-actions/references/source-backed-primitives.md": {
+      "artifact": "copied",
+      "item": "skill-effect-recoverable-actions"
+    },
+    ".agents/skills/effect-recoverable-actions/references/strategy-matrix.md": {
+      "artifact": "copied",
+      "item": "skill-effect-recoverable-actions"
+    },
+    ".agents/skills/effect-recoverable-actions/references/test-matrix.md": {
+      "artifact": "copied",
+      "item": "skill-effect-recoverable-actions"
+    },
+    ".agents/skills/effect-service-design/LICENSE": {
+      "artifact": "copied",
+      "item": "skill-effect-service-design"
+    },
+    ".agents/skills/effect-service-design/SKILL.md": {
+      "artifact": "copied",
+      "item": "skill-effect-service-design"
+    },
+    ".agents/skills/effect-service-design/UPSTREAM.md": {
+      "artifact": "copied",
+      "item": "skill-effect-service-design"
+    },
+    ".agents/skills/effect-service-design/references/AUDIT.md": {
+      "artifact": "copied",
+      "item": "skill-effect-service-design"
+    },
+    ".agents/skills/effect/LICENSE": {
+      "artifact": "copied",
+      "item": "skill-effect"
+    },
+    ".agents/skills/effect/SKILL.md": {
+      "artifact": "copied",
+      "item": "skill-effect"
+    },
+    ".agents/skills/effect/UPSTREAM.md": {
+      "artifact": "copied",
+      "item": "skill-effect"
+    },
+    ".agents/skills/effect/references/CACHING.md": {
+      "artifact": "copied",
+      "item": "skill-effect"
+    },
+    ".agents/skills/effect/references/CONFIG.md": {
+      "artifact": "copied",
+      "item": "skill-effect"
+    },
+    ".agents/skills/effect/references/EFFECT_ATOM.md": {
+      "artifact": "copied",
+      "item": "skill-effect"
+    },
+    ".agents/skills/effect/references/HTTP_CLIENTS.md": {
+      "artifact": "copied",
+      "item": "skill-effect"
+    },
+    ".agents/skills/effect/references/OBSERVABILITY.md": {
+      "artifact": "copied",
+      "item": "skill-effect"
+    },
+    ".agents/skills/effect/references/PROPERTY_TESTING.md": {
+      "artifact": "copied",
+      "item": "skill-effect"
+    },
+    ".agents/skills/effect/references/SCHEDULING.md": {
+      "artifact": "copied",
+      "item": "skill-effect"
+    },
+    ".agents/skills/effect/references/SCHEMA.md": {
+      "artifact": "copied",
+      "item": "skill-effect"
+    },
+    ".agents/skills/effect/references/SERVICES_LAYERS.md": {
+      "artifact": "copied",
+      "item": "skill-effect"
+    },
+    ".agents/skills/effect/references/STREAMS.md": {
+      "artifact": "copied",
+      "item": "skill-effect"
+    },
+    ".agents/skills/effect/references/TESTING.md": {
+      "artifact": "copied",
+      "item": "skill-effect"
     },
     ".agents/skills/emil-design-eng/LICENSE": {
       "artifact": "copied",
@@ -3339,6 +3462,18 @@
       "artifact": "copied",
       "item": "lint-bun-test-core"
     },
+    ".devpunks/specs/lint/assets/effect-edge.json": {
+      "artifact": "copied",
+      "item": "lint-effect-edge"
+    },
+    ".devpunks/specs/lint/assets/effect-no-barrel-imports.json": {
+      "artifact": "copied",
+      "item": "lint-effect-no-barrel-imports"
+    },
+    ".devpunks/specs/lint/assets/effect-tsgo-recommended.json": {
+      "artifact": "copied",
+      "item": "lint-effect-tsgo-recommended"
+    },
     ".devpunks/specs/lint/assets/next-core.json": {
       "artifact": "copied",
       "item": "lint-next-core"
@@ -3455,6 +3590,10 @@
       "artifact": "built",
       "item": "source-guides"
     },
+    "opensrc/effect.md": {
+      "artifact": "copied",
+      "item": "source-guide-effect"
+    },
     "opensrc/nextjs.md": {
       "artifact": "copied",
       "item": "source-guide-nextjs"
@@ -3475,15 +3614,13 @@
   "schemaVersion": 1,
   "shape": {
     "docsRoot": "docs",
-    "languages": [
-      "python",
-      "typescript"
-    ],
+    "languages": ["python", "typescript"],
     "monorepo": false,
     "packs": [
       "backend",
       "debug",
       "docs",
+      "effect",
       "frontend",
       "misc",
       "nextjs",
@@ -3494,26 +3631,18 @@
       "requirements",
       "research",
       "security",
+      "shadcn",
       "subagents",
       "typescript",
       "verification"
     ],
-    "technologies": [
-      "nextjs",
-      "react"
-    ],
+    "technologies": ["effect", "nextjs", "react", "shadcn"],
     "workspaces": [
       {
-        "languages": [
-          "python",
-          "typescript"
-        ],
+        "languages": ["python", "typescript"],
         "name": "swipe-feed",
         "path": ".",
-        "technologies": [
-          "nextjs",
-          "react"
-        ]
+        "technologies": ["effect", "nextjs", "react", "shadcn"]
       }
     ]
   }

@@ -71,7 +71,7 @@ with a '.ts' extension when 'allowImportingTsExtensions' is enabled"). The proje
 
 ## Software Scopes
 
-- `.`: `bun-test-core`, `next-core`, `next-leafmost-suspense`, `react-core`, `react-frontend-layers`, `react-you-might-not-need-an-effect`, `typescript-anti-slop`, `vitest-core`
+- `.`: `bun-test-core`, `effect-edge`, `effect-no-barrel-imports`, `effect-tsgo-recommended`, `next-core`, `next-leafmost-suspense`, `react-core`, `react-frontend-layers`, `react-you-might-not-need-an-effect`, `typescript-anti-slop`, `vitest-core`
 
 ## Selected assets
 
@@ -81,6 +81,27 @@ with a '.ts' extension when 'allowImportingTsExtensions' is enabled"). The proje
 - Packs: `quality`
 - Oxlint presets: `ultracite/oxlint/vitest`
 - Required dev dependencies: `eslint`, `eslint-plugin-jest`
+
+### effect-edge
+
+- Description: Effect-edge rules from @punks/lints/effect: run an Effect only at an Effect edge, no Promise round trip, no empty-context run, no unowned fork, and an `Effect edge:` reason on each Effect suppression.
+- Packs: `effect`
+- Oxlint presets: (none)
+- Required dev dependencies: `@punks/lints`
+
+### effect-no-barrel-imports
+
+- Description: Effect architectural rule that blocks barrel-package imports.
+- Packs: `effect`
+- Oxlint presets: (none)
+- Required dev dependencies: `@effect/eslint-plugin`, `@typescript-eslint/utils`, `eslint`
+
+### effect-tsgo-recommended
+
+- Description: Effect tsgo recommended type-aware Oxlint rules.
+- Packs: `effect`
+- Oxlint presets: (none)
+- Required dev dependencies: `@effect/tsgo`, `tsrs`
 
 ### next-core
 

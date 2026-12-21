@@ -1,177 +1,240 @@
 // Rejection reasons: optional feedback when the owner skips a draft. The agent reads `open` ones and settles them once
 // it has absorbed them. Same contract as PR #5 on Postgres: one row per item, a new reason (or a re-skip) reopens it.
-import { finite } from "../../src/lib/json";
-import type { Json, JsonRecord } from "../../src/lib/json";
-import type { MutationCtx } from "../_generated/server";
-import { decisionDoc, fail, itemDoc, itemsById, rejectionForItem, rejectionOut } from "./db";
-import type { Ctx } from "./db";
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+import {
+  decisionDoc,
+  filled,
+  itemDoc,
+  itemsById,
+  newId,
+  now,
+  rejectionForItem,
+  rejectionOut,
+} from "./db";
+import type { Rejection } from "./db";
+import type { Cfg } from "./config";
+import { emit, pieceOf } from "./events";
+import { read, write } from "./effect/services";
+import { refuse } from "./errors";
+import { finiteOf, isJsonList, Loose, LooseStruct, Text, textOf } from "./json";
+import type { Json } from "./json";
 
 const REASON_MAX = 4000;
 const NOTE_MAX = 4000;
 
-export const clearRejection = async (ctx: MutationCtx, itemId: string) => {
-  const row = await rejectionForItem(ctx, itemId);
-  if (row) {
-    await ctx.db.delete(row._id);
+export const clearRejection = Effect.fn("Rejections.clear")(function* (itemId: string) {
+  const row = yield* rejectionForItem(itemId);
+  if (row !== null) {
+    yield* write((ctx) => ctx.db.delete(row._id));
   }
-};
+});
 
 /** Upsert an open reason; re-skip after undo (or editing later) reopens it and clears any earlier settlement. */
-export const upsertReason = async (ctx: MutationCtx, itemId: string, reason: string) => {
-  const now = Date.now();
-  const existing = await rejectionForItem(ctx, itemId);
+export const upsertReason = Effect.fn("Rejections.upsert")(function* (
+  itemId: string,
+  reason: string,
+) {
+  const at = yield* now;
+  const existing = yield* rejectionForItem(itemId);
   const fields = {
     reason,
     settledAt: null,
     settlementNote: null,
     status: "open" as const,
-    updatedAt: now,
+    updatedAt: at,
   };
-  await (existing
-    ? ctx.db.patch(existing._id, fields)
-    : ctx.db.insert("rejectionReasons", {
-        ...fields,
-        createdAt: now,
-        id: crypto.randomUUID(),
-        itemId,
-      }));
-  const row = await rejectionForItem(ctx, itemId);
-  return row ? rejectionOut(row) : null;
-};
+  if (existing === null) {
+    const id = yield* newId;
+    yield* write((ctx) =>
+      ctx.db.insert("rejectionReasons", { ...fields, createdAt: at, id, itemId }),
+    );
+  } else {
+    yield* write((ctx) => ctx.db.patch(existing._id, fields));
+  }
+  const row = yield* rejectionForItem(itemId);
+  return row === null ? null : rejectionOut(row);
+});
 
-export const cleanReason = (value: Json | undefined) =>
-  String(value ?? "")
-    .trim()
-    .slice(0, REASON_MAX);
+export const cleanReason = (value: Json | undefined) => textOf(value).trim().slice(0, REASON_MAX);
+
+/** POST /api/rejection: `{ itemId, reason }`. */
+export const SaveBody = LooseStruct({ itemId: Text(), reason: Loose });
 
 /** Owner: create or update the reason on an item that is skipped (a plain 'pass' with no request). */
-export const saveRejection = async (ctx: MutationCtx, body: JsonRecord) => {
-  const itemId = String(body.itemId ?? "").trim();
+export const saveRejection = Effect.fn("Rejections.save")(function* (body: typeof SaveBody.Type) {
+  const itemId = body.itemId.trim();
   const reason = cleanReason(body.reason);
-  if (!itemId) {
-    return fail("itemId required");
+  if (itemId === "") {
+    return yield* refuse("itemId required");
   }
-  if (!reason) {
-    return fail("reason required");
+  if (reason === "") {
+    return yield* refuse("reason required");
   }
-  const item = await itemDoc(ctx, itemId);
-  if (!item) {
-    return fail("unknown item", 404);
+  const item = yield* itemDoc(itemId);
+  if (item === null) {
+    return yield* refuse("unknown item", 404);
   }
-  const decision = await decisionDoc(ctx, itemId);
-  if (decision?.status !== "pass" || decision.requestId) {
-    return fail("item is not skipped", 409);
+  const decision = yield* decisionDoc(itemId);
+  if (decision?.status !== "pass" || filled(decision.requestId)) {
+    return yield* refuse("item is not skipped", 409);
   }
-  return { item, ok: true as const, rejection: await upsertReason(ctx, itemId, reason) };
-};
+  return { item, rejection: yield* upsertReason(itemId, reason) };
+});
 
-interface ListArgs {
-  limit?: string | null;
-  offset?: string | null;
-  status?: string | null;
+/** Saves the reason and tells the agent (the skip itself was already announced; this carries its reason). */
+export const saveAndAnnounce = Effect.fn("Rejections.saveAndAnnounce")(function* (
+  body: typeof SaveBody.Type,
+  cfg: Cfg,
+) {
+  const { item, rejection } = yield* saveRejection(body);
+  yield* emit(
+    "piece_rejected",
+    pieceOf(item),
+    { reason: rejection?.reason, status: "open" },
+    cfg.appUrl,
+  );
+  return { ok: true as const, rejection };
+});
+
+export interface ListArgs {
+  readonly limit?: string | null;
+  readonly offset?: string | null;
+  readonly status?: string | null;
 }
 
-const clampInt = (value: string | null | undefined, fallback: number, min: number, max: number) => {
-  const parsed = finite(value);
+/** A whole number from the query string, clamped; `fallback` when missing or not a number. */
+export const clampInt = (
+  value: string | null | undefined,
+  fallback: number,
+  min: number,
+  max: number,
+) => {
+  const parsed = finiteOf(value);
   return Math.min(max, Math.max(min, parsed === null ? fallback : Math.trunc(parsed)));
 };
 
+const FILTERS = ["open", "settled", "all"] as const;
+const isFilter = Schema.is(Schema.Literals(FILTERS));
+
 /** GET /api/agent/rejections?status=open|settled|all (default open), newest first, with the item's context. */
-export const listRejections = async (ctx: Ctx, args: ListArgs) => {
-  const filter = (args.status || "open").toLowerCase();
-  if (filter !== "open" && filter !== "settled" && filter !== "all") {
-    return fail("status must be 'open', 'settled', or 'all'");
+export const listRejections = Effect.fn("Rejections.list")(function* (args: ListArgs) {
+  const filter = (filled(args.status) ? args.status : "open").toLowerCase();
+  if (!isFilter(filter)) {
+    return yield* refuse("status must be 'open', 'settled', or 'all'");
   }
   const limit = clampInt(args.limit, 100, 1, 200);
   const offset = clampInt(args.offset, 0, 0, Number.MAX_SAFE_INTEGER);
-  const rows =
+  const rows = yield* read((ctx) =>
     filter === "all"
-      ? await ctx.db
+      ? ctx.db
           .query("rejectionReasons")
           .withIndex("byCreated")
           .order("desc")
           .take(offset + limit)
-      : await ctx.db
+      : ctx.db
           .query("rejectionReasons")
           .withIndex("byStatus", (q) => q.eq("status", filter))
           .order("desc")
-          .take(offset + limit);
-  const page = rows.slice(offset);
-  const items = await itemsById(
-    ctx,
-    page.map((row) => row.itemId),
+          .take(offset + limit),
   );
-  const rejections = [];
-  for (const row of page) {
+  const page = rows.slice(offset);
+  const items = yield* itemsById(page.map((row) => row.itemId));
+  const rejections = page.flatMap((row) => {
     const item = items.get(row.itemId);
-    if (item) {
-      rejections.push({
-        ...rejectionOut(row),
-        alts: item.alts,
-        batch: item.batch ?? null,
-        caption: item.caption,
-        kind: item.kind,
-        num: item.num ?? null,
-        numbers: item.numbers,
-        quote: item.quote ?? null,
-        source: item.source,
-        title: item.title,
-      });
-    }
-  }
+    return item === undefined
+      ? []
+      : [
+          {
+            ...rejectionOut(row),
+            alts: item.alts,
+            batch: item.batch ?? null,
+            caption: item.caption,
+            kind: item.kind,
+            num: item.num ?? null,
+            numbers: item.numbers,
+            quote: item.quote ?? null,
+            source: item.source,
+            title: item.title,
+          },
+        ];
+  });
   return { filter, limit, offset, rejections };
+});
+
+/** POST /api/agent/rejections/settle: `{ ids, note? }`. */
+export const SettleBody = LooseStruct({ ids: Loose, note: Loose });
+
+const rejectionById = (id: string) =>
+  read((ctx) =>
+    ctx.db
+      .query("rejectionReasons")
+      .withIndex("byId", (q) => q.eq("id", id))
+      .unique(),
+  );
+
+/** The note to store with a settlement: trimmed, or null when none was given. */
+const settlementNote = (value: Json | undefined) => {
+  if (value === null || value === undefined || value === "") {
+    return null;
+  }
+  const note = textOf(value).trim().slice(0, NOTE_MAX);
+  return note === "" ? null : note;
 };
 
 /** POST /api/agent/rejections/settle {ids, note?}: each id may be a rejection id or an item id. */
-export const settleRejections = async (ctx: MutationCtx, body: JsonRecord) => {
-  if (!Array.isArray(body.ids) || !body.ids.length) {
-    return fail("ids must be a non-empty list");
+export const settleRejections = Effect.fn("Rejections.settle")(function* (
+  body: typeof SettleBody.Type,
+) {
+  const list = body.ids;
+  if (!isJsonList(list) || list.length === 0) {
+    return yield* refuse("ids must be a non-empty list");
   }
-  if (body.ids.length > 200) {
-    return fail("200 ids per call at most");
+  if (list.length > 200) {
+    return yield* refuse("200 ids per call at most");
   }
-  const ids = [...new Set(body.ids.map((id) => String(id ?? "").trim()).filter(Boolean))];
-  if (!ids.length) {
-    return fail("ids must be a non-empty list");
+  const ids = [...new Set(list.map((id) => textOf(id).trim()).filter(filled))];
+  if (ids.length === 0) {
+    return yield* refuse("ids must be a non-empty list");
   }
-  const note =
-    body.note === null || body.note === undefined || body.note === ""
-      ? null
-      : String(body.note).trim().slice(0, NOTE_MAX) || null;
-  const targets = new Map<string, NonNullable<Awaited<ReturnType<typeof rejectionForItem>>>>();
-  const matches = await Promise.all(
-    ids.map((id) =>
-      Promise.all([
-        ctx.db
-          .query("rejectionReasons")
-          .withIndex("byId", (q) => q.eq("id", id))
-          .unique(),
-        rejectionForItem(ctx, id),
-      ]),
-    ),
+  const note = settlementNote(body.note);
+  const matches = yield* Effect.forEach(
+    ids,
+    (id) => Effect.all([rejectionById(id), rejectionForItem(id)]),
+    { concurrency: "unbounded" },
   );
+  const targets = new Map<string, Rejection>();
   for (const row of matches.flat()) {
-    if (row) {
+    if (row !== null) {
       targets.set(row.id, row);
     }
   }
-  if (!targets.size) {
-    return fail("no matching rejection reasons", 404);
+  if (targets.size === 0) {
+    return yield* refuse("no matching rejection reasons", 404);
   }
-  const now = Date.now();
+  const at = yield* now;
   const open = [...targets.values()].filter((row) => row.status === "open");
-  const settled = open.length;
-  await Promise.all(
-    open.map((row) =>
-      ctx.db.patch(row._id, {
-        settledAt: now,
-        settlementNote: note,
-        status: "settled",
-        updatedAt: now,
-      }),
-    ),
+  yield* Effect.forEach(
+    open,
+    (row) =>
+      write((ctx) =>
+        ctx.db.patch(row._id, {
+          settledAt: at,
+          settlementNote: note,
+          status: "settled",
+          updatedAt: at,
+        }),
+      ),
+    { discard: true },
   );
-  const fresh = await Promise.all([...targets.values()].map((row) => ctx.db.get(row._id)));
+  const fresh = yield* Effect.forEach([...targets.values()], (row) =>
+    read((ctx) => ctx.db.get(row._id)),
+  );
   const rejections = fresh.filter((row) => row !== null).map((row) => rejectionOut(row));
-  return { alreadySettled: targets.size - settled, ok: true as const, rejections, settled };
-};
+  return {
+    alreadySettled: targets.size - open.length,
+    ok: true as const,
+    rejections,
+    settled: open.length,
+  };
+});

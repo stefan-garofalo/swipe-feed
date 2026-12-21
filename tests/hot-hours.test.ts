@@ -6,9 +6,9 @@ import {
   nextSlot,
   offsetMs,
   zonedToUtc,
-} from "@/lib/schedule/hot-hours";
-import type { HotHours } from "@/lib/schedule/hot-hours";
-import { rome } from "./helpers";
+} from "@convex/lib/schedule/slots";
+import type { HotHours } from "@convex/lib/schedule/slots";
+import { rome } from "./support/convex";
 
 const W: HotHours = {
   end: 19 * 60,

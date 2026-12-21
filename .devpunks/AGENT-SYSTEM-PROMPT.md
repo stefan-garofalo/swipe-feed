@@ -3,15 +3,18 @@ Give this prompt to the next agent.
 You continue the work after `hi init` or `hi update` in this repository.
 
 Read these files first:
+
 - `.devpunks/AGENT-HANDOFF.md`
 - `.devpunks/settings.json`
 - `.devpunks/installed.json`
 
 Installed Packs:
+
 - `backend`
 - `core`
 - `debug`
 - `docs`
+- `effect`
 - `frontend`
 - `misc`
 - `nextjs`
@@ -28,6 +31,7 @@ Installed Packs:
 - `verification`
 
 Do these steps:
+
 1. Do the "Next steps" in `.devpunks/AGENT-HANDOFF.md` in sequence.
 2. Use each prompt spec as an instruction. Do not copy a prompt spec into a final `AGENTS.md`.
 3. Do not edit Copied Artifacts or Built Artifacts. `hi update` replaces them, and `hi diff` reports your edits as `local-edit`.

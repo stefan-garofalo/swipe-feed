@@ -1,0 +1,25 @@
+{
+  "description": "Effect tsgo recommended type-aware Oxlint rules.",
+  "id": "effect-tsgo-recommended",
+  "jsPlugins": [],
+  "oxlintConfigExtensions": [
+    {
+      "exportName": "recommended",
+      "specifier": "@effect/tsgo/oxlint-presets"
+    }
+  ],
+  "oxlintPresets": [],
+  "plugins": [],
+  "requiredDevDependencies": ["@effect/tsgo", "tsrs"],
+  "requiredDevDependencyVersions": {
+    "@effect/tsgo": "0.74.1",
+    "oxfmt": "0.81.0",
+    "oxlint": "1.95.0",
+    "tsrs": "7.1.0-beta.tsrs5",
+    "ultracite": "7.12.4"
+  },
+  "rules": {
+    "typescript/promise-function-async": "off"
+  },
+  "settings": {}
+}
