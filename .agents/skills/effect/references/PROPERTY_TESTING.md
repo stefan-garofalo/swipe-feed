@@ -14,11 +14,9 @@ This reference targets the API of the npm `latest` `effect` and `@effect/vitest`
 - `it.effect.prop`: Effect body; `false`, a typed failure or a defect (a failed `expect`) falsifies. Each evaluation gets its own Scope and test services.
 
 ```ts
-it.prop(
-  "an amount survives JSON storage",
-  { amount: Schema.Finite },
-  ({ amount }) => JSON.parse(JSON.stringify(amount)) === amount,
-);
+it.prop("an amount survives JSON storage", { amount: Schema.Finite }, ({ amount }) =>
+  JSON.parse(JSON.stringify(amount)) === amount,
+)
 ```
 
 When an input type has no Schema, declare one for the test; that Schema is the declared input shape.
@@ -35,13 +33,13 @@ it.effect.prop(
   { draft: Arbitrary.schema(Draft) },
   ({ draft }) =>
     Effect.gen(function* () {
-      const drafts = yield* DraftRepo;
-      yield* drafts.save(draft);
-      yield* drafts.save(draft);
-      expect(yield* drafts.countById(draft.id)).toBe(1);
+      const drafts = yield* DraftRepo
+      yield* drafts.save(draft)
+      yield* drafts.save(draft)
+      expect(yield* drafts.countById(draft.id)).toBe(1)
     }),
   { arbitrary: { runs: 25 } },
-);
+)
 ```
 
 ## Local Deep Runs
@@ -50,10 +48,10 @@ it.effect.prop(
 
 ```ts
 // vitest.setup.ts, listed in test.setupFiles
-import { Arbitrary } from "effect";
+import { Arbitrary } from "effect"
 
-const runs = Number(process.env.PROPERTY_RUNS);
-if (runs > 0) Arbitrary.configureGlobal({ check: { runs } });
+const runs = Number(process.env.PROPERTY_RUNS)
+if (runs > 0) Arbitrary.configureGlobal({ check: { runs } })
 ```
 
 `check` takes the `CheckOptions` fields `runs`, `concurrency`, `size`, `maxDiscards`, `maxShrinks` and `seed`; `sample` sets `Arbitrary.sampleEffect` defaults. A per-test `arbitrary` option wins over the global value, so DB-backed properties keep their reduced count in a deep run.
@@ -66,22 +64,19 @@ Generate a Schema array of tagged commands. Acquire a fresh fixture inside each 
 const Command = Schema.Union([
   Schema.TaggedStruct("Deposit", { amount: Schema.Int }),
   Schema.TaggedStruct("Withdraw", { amount: Schema.Int }),
-]);
+])
 
-it.effect.prop(
-  "balance matches the model after every command",
-  { commands: Schema.Array(Command) },
-  ({ commands }) =>
-    Effect.gen(function* () {
-      const account = yield* makeAccount; // released when this evaluation ends
-      let model = 0;
-      for (const command of commands) {
-        model += command._tag === "Deposit" ? command.amount : -command.amount;
-        yield* account.apply(command);
-        expect(yield* account.balance).toBe(model);
-      }
-    }),
-);
+it.effect.prop("balance matches the model after every command", { commands: Schema.Array(Command) }, ({ commands }) =>
+  Effect.gen(function* () {
+    const account = yield* makeAccount // released when this evaluation ends
+    let model = 0
+    for (const command of commands) {
+      model += command._tag === "Deposit" ? command.amount : -command.amount
+      yield* account.apply(command)
+      expect(yield* account.balance).toBe(model)
+    }
+  }),
+)
 ```
 
 The runner does not rebuild layers between evaluations: services from `it.layer` are shared, so per-evaluation state belongs in the fixture.

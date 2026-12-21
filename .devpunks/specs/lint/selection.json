@@ -20,7 +20,13 @@
     "verification"
   ],
   "managedLint": {
-    "exclude": ["analytics/**", "android/**", "convex/_generated/**", "pieces/**", "skills/**"],
+    "exclude": [
+      "analytics/**",
+      "android/**",
+      "convex/_generated/**",
+      "pieces/**",
+      "skills/**"
+    ],
     "routes": [
       {
         "config": "oxlint.config.ts",
@@ -49,7 +55,9 @@
         }
       }
     ],
-    "scopes": ["."],
+    "scopes": [
+      "."
+    ],
     "version": 1
   },
   "requiredDevDependencies": [

@@ -13,27 +13,27 @@ This file is a Built Artifact. `hi update` renders it again from Project setting
 
 ## Installed Packs
 
-| Pack           | Skills                                                                                                                                                                                                                                                                                                            |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `backend`      | `backend-domain-structure`, `backend-recoverable-actions`, `logging-best-practices`                                                                                                                                                                                                                               |
-| `core`         | (none)                                                                                                                                                                                                                                                                                                            |
-| `debug`        | `debug-agent`, `debugging-phase`, `retro-phase`                                                                                                                                                                                                                                                                   |
-| `docs`         | `docs-ingest-phase`, `docs-onboarding`, `rule-authoring`, `write-graph-based-skills`, `writing-beats`, `writing-for-agents`, `writing-fragments`, `writing-shape`                                                                                                                                                 |
-| `effect`       | `effect`, `effect-backend-structure`, `effect-recoverable-actions`, `effect-service-design`                                                                                                                                                                                                                       |
-| `frontend`     | `agent-browser`, `animate`, `brandkit`, `break-ui`, `design-phase`, `design-taste-frontend`, `emil-design-eng`, `find-animation-opportunities`, `frontend-domain-structure`, `image-to-code`, `imagegen-frontend-mobile`, `imagegen-frontend-web`, `mobile-native`, `prototype-variants`, `review-animations`     |
-| `misc`         | `ask-hi`, `on-question`, `pr`, `retro`, `show-me`, `wait-what`                                                                                                                                                                                                                                                    |
-| `nextjs`       | `next-best-practices`, `next-cache-components`                                                                                                                                                                                                                                                                    |
-| `planning`     | `business-finder`, `create-architecture`, `create-plan`, `create-spec`, `delivery-phase`, `finder-phase`, `functional-finder`, `goalify`, `grilling`, `handoff`, `implement-spec`, `opensrc`, `orchestrator-phase`, `prototype-phase`, `repo-asset-management`, `resolve-debt-phase`, `review-phase`, `wayfinder` |
-| `python`       | `async-python-patterns`, `backend-domain-structure`, `python-backend-structure`, `python-code-style`, `python-design-patterns`, `python-testing-patterns`                                                                                                                                                         |
-| `quality`      | `codebase-design`, `make-tsuite`, `simplify`, `tdd`                                                                                                                                                                                                                                                               |
-| `react`        | `async-react-patterns`, `react-doctor`, `vercel-composition-patterns`, `vercel-react-best-practices`                                                                                                                                                                                                              |
-| `requirements` | `brainstorm`, `domain-modeling`, `flow-lenses`, `repo-asset-management`, `requirements-grill`, `requirements-phase`, `write-backlog`                                                                                                                                                                              |
-| `research`     | `improve-codebase-architecture`, `parallel-research`, `prototype`                                                                                                                                                                                                                                                 |
-| `security`     | `architect-pipeline`, `audit-cicd-security`, `security-best-practices`                                                                                                                                                                                                                                            |
-| `shadcn`       | `shadcn`                                                                                                                                                                                                                                                                                                          |
-| `subagents`    | `swarm-planner`                                                                                                                                                                                                                                                                                                   |
-| `typescript`   | `model-checking`, `quality-types`                                                                                                                                                                                                                                                                                 |
-| `verification` | `create-verification-skill`, `update-verification-skill`, `verify-behavior`                                                                                                                                                                                                                                       |
+| Pack | Skills |
+| --- | --- |
+| `backend` | `backend-domain-structure`, `backend-recoverable-actions`, `logging-best-practices` |
+| `core` | (none) |
+| `debug` | `debug-agent`, `debugging-phase`, `retro-phase` |
+| `docs` | `docs-ingest-phase`, `docs-onboarding`, `rule-authoring`, `write-graph-based-skills`, `writing-beats`, `writing-for-agents`, `writing-fragments`, `writing-shape` |
+| `effect` | `effect`, `effect-backend-structure`, `effect-recoverable-actions`, `effect-service-design` |
+| `frontend` | `agent-browser`, `animate`, `brandkit`, `break-ui`, `design-phase`, `design-taste-frontend`, `emil-design-eng`, `find-animation-opportunities`, `frontend-domain-structure`, `image-to-code`, `imagegen-frontend-mobile`, `imagegen-frontend-web`, `mobile-native`, `prototype-variants`, `review-animations` |
+| `misc` | `ask-hi`, `on-question`, `pr`, `retro`, `show-me`, `wait-what` |
+| `nextjs` | `next-best-practices`, `next-cache-components` |
+| `planning` | `business-finder`, `create-architecture`, `create-plan`, `create-spec`, `delivery-phase`, `finder-phase`, `functional-finder`, `goalify`, `grilling`, `handoff`, `implement-spec`, `opensrc`, `orchestrator-phase`, `prototype-phase`, `repo-asset-management`, `resolve-debt-phase`, `review-phase`, `wayfinder` |
+| `python` | `async-python-patterns`, `backend-domain-structure`, `python-backend-structure`, `python-code-style`, `python-design-patterns`, `python-testing-patterns` |
+| `quality` | `codebase-design`, `make-tsuite`, `simplify`, `tdd` |
+| `react` | `async-react-patterns`, `react-doctor`, `vercel-composition-patterns`, `vercel-react-best-practices` |
+| `requirements` | `brainstorm`, `domain-modeling`, `flow-lenses`, `repo-asset-management`, `requirements-grill`, `requirements-phase`, `write-backlog` |
+| `research` | `improve-codebase-architecture`, `parallel-research`, `prototype` |
+| `security` | `architect-pipeline`, `audit-cicd-security`, `security-best-practices` |
+| `shadcn` | `shadcn` |
+| `subagents` | `swarm-planner` |
+| `typescript` | `model-checking`, `quality-types` |
+| `verification` | `create-verification-skill`, `update-verification-skill`, `verify-behavior` |
 
 To change the Packs, run `hi init` again or edit `packs` in `.devpunks/settings.json`. Then run `hi update`.
 
@@ -49,9 +49,9 @@ To change the Packs, run `hi init` again or edit `packs` in `.devpunks/settings.
 
 Each prompt spec is a Built Artifact. A prompt spec is an instruction, not a final prompt. Write each target `AGENTS.md` from its prompt spec and from real repository evidence. Use the house structure in `.devpunks/specs/prompts/shared-agents.md` for each target.
 
-| Prompt spec                       | Target           |
-| --------------------------------- | ---------------- |
-| `.devpunks/specs/prompts/root.md` | `AGENTS.md`      |
+| Prompt spec | Target |
+| --- | --- |
+| `.devpunks/specs/prompts/root.md` | `AGENTS.md` |
 | `.devpunks/specs/prompts/docs.md` | `docs/AGENTS.md` |
 
 ## TypeScript semantic reads in Codex

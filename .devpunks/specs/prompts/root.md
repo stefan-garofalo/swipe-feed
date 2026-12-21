@@ -19,7 +19,6 @@ This prompt spec is a Built Artifact. `hi update` renders it again from Project 
 Purpose: Tell the agent where work belongs.
 
 Invariants:
-
 - Name the real apps, packages, services, infra folders, docs and wiki roots, generated-code homes, and shared contract owners in this repository.
 - For each surface, say what belongs there and what stays elsewhere.
 - Route single-surface implementation to the nearest scoped prompt.
@@ -30,7 +29,6 @@ Invariants:
 Purpose: Tell the agent which lifecycle entrypoint applies.
 
 Invariants:
-
 - Start Finder only from an explicit human invocation of `business-finder` or `functional-finder`.
 - Unclear requirements or product decisions route to `requirements-phase`.
 - Product design work with existing evidence routes to explicit `design-phase`.
@@ -47,7 +45,6 @@ Invariants:
 Purpose: Tell the agent which boundaries must stay aligned.
 
 Invariants:
-
 - API contracts, generated clients, schemas, env and config, infra wiring, deployment assumptions, and docs stay aligned across owning surfaces.
 - Backend or service contract changes are reflected in generated clients and consumers.
 - Infra or deployment changes that affect runtime config, callbacks, CORS, queues, storage, or secrets are reflected in the owning scope and docs.
@@ -58,7 +55,6 @@ Invariants:
 Purpose: Tell the agent how to prove cross-surface work.
 
 Invariants:
-
 - Run the narrowest validation that proves the touched surface first.
 - Run contract generation or type checks when APIs or schemas change.
 - Run browser, simulator, or manual UI checks when user-facing behavior changes.

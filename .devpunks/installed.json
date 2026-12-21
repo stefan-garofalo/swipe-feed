@@ -3614,7 +3614,10 @@
   "schemaVersion": 1,
   "shape": {
     "docsRoot": "docs",
-    "languages": ["python", "typescript"],
+    "languages": [
+      "python",
+      "typescript"
+    ],
     "monorepo": false,
     "packs": [
       "backend",
@@ -3636,13 +3639,26 @@
       "typescript",
       "verification"
     ],
-    "technologies": ["effect", "nextjs", "react", "shadcn"],
+    "technologies": [
+      "effect",
+      "nextjs",
+      "react",
+      "shadcn"
+    ],
     "workspaces": [
       {
-        "languages": ["python", "typescript"],
+        "languages": [
+          "python",
+          "typescript"
+        ],
         "name": "swipe-feed",
         "path": ".",
-        "technologies": ["effect", "nextjs", "react", "shadcn"]
+        "technologies": [
+          "effect",
+          "nextjs",
+          "react",
+          "shadcn"
+        ]
       }
     ]
   }

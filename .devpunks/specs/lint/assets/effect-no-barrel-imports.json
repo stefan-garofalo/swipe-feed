@@ -9,7 +9,11 @@
   ],
   "oxlintPresets": [],
   "plugins": [],
-  "requiredDevDependencies": ["@effect/eslint-plugin", "@typescript-eslint/utils", "eslint"],
+  "requiredDevDependencies": [
+    "@effect/eslint-plugin",
+    "@typescript-eslint/utils",
+    "eslint"
+  ],
   "requiredDevDependencyVersions": {
     "@effect/eslint-plugin": "0.3.2",
     "@typescript-eslint/utils": "8.22.0",
@@ -19,7 +23,9 @@
     "effect-js/no-import-from-barrel-package": [
       "error",
       {
-        "packageNames": ["effect"]
+        "packageNames": [
+          "effect"
+        ]
       }
     ]
   },

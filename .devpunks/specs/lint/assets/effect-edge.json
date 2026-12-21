@@ -9,7 +9,9 @@
   ],
   "oxlintPresets": [],
   "plugins": [],
-  "requiredDevDependencies": ["@punks/lints"],
+  "requiredDevDependencies": [
+    "@punks/lints"
+  ],
   "requiredDevDependencyVersions": {
     "@punks/lints": "0.2.0"
   },

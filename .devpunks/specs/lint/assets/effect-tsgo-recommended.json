@@ -10,7 +10,10 @@
   ],
   "oxlintPresets": [],
   "plugins": [],
-  "requiredDevDependencies": ["@effect/tsgo", "tsrs"],
+  "requiredDevDependencies": [
+    "@effect/tsgo",
+    "tsrs"
+  ],
   "requiredDevDependencyVersions": {
     "@effect/tsgo": "0.74.1",
     "oxfmt": "0.81.0",
