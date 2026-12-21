@@ -179,17 +179,17 @@ Same over HTTP (`GET /api/agent/rejections?status=open|settled|all`, `POST /api/
 
 ## Agent webhooks
 
-Set `AGENT_WEBHOOK_URL` and `AGENT_WEBHOOK_SECRET` on Convex and your agent is told the moment you act: `regeneration_requested`, `piece_rejected`, `piece_approved`, `piece_posted`, `decision_undone`. Each is a JSON POST signed Stripe-style: `X-Swipe-Feed-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>`, with `X-Swipe-Feed-Event` and `X-Swipe-Feed-Delivery` headers. Failed deliveries retry with backoff for about 2 h 45 min and stay visible at `GET /api/agent/webhooks`. Payloads, verification and retry rules: [docs/how-it-works.md](docs/how-it-works.md#agent-webhooks).
+Set `AGENT_WEBHOOK_SECRET` on Convex (and `AGENT_WEBHOOK_URL` if your agent is not the default CMO automation) and your agent is told the moment you act: `regeneration_requested`, `piece_rejected`, `piece_approved`, `piece_posted`, `decision_undone`. Each is a JSON POST signed Stripe-style: `X-Swipe-Feed-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>`, with `X-Swipe-Feed-Event` and `X-Swipe-Feed-Delivery` headers. Failed deliveries retry with backoff for about 2 h 45 min and stay visible at `GET /api/agent/webhooks`. Payloads, verification and retry rules: [docs/how-it-works.md](docs/how-it-works.md#agent-webhooks).
 
 ## Convex environment
 
 Set these on the Convex deployment (dashboard > Settings > Environment Variables, or `npx convex env set NAME value`; add `--prod` for production):
 
-| Name                   | Value                                                                                                                                                                    |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `CONVEX_SERVER_SECRET` | The same value as in Vercel: 32+ random characters (`openssl rand -hex 32`). Every function the server calls checks it; the browser's view tokens are signed with it.    |
-| `AGENT_WEBHOOK_URL`    | Where your agent receives events, e.g. `https://api2.cursor.sh/automations/webhook/<your automation id>`. Unset: nothing is sent (deliveries are recorded as `skipped`). |
-| `AGENT_WEBHOOK_SECRET` | The shared secret your agent uses to check `X-Swipe-Feed-Signature`. Unset: nothing is sent.                                                                             |
+| Name                   | Value                                                                                                                                                                                  |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CONVEX_SERVER_SECRET` | The same value as in Vercel: 32+ random characters (`openssl rand -hex 32`). Every function the server calls checks it; the browser's view tokens are signed with it.                  |
+| `AGENT_WEBHOOK_URL`    | Where your agent receives events. Defaults to the CMO agent's automation, `https://api2.cursor.sh/automations/webhook/1f9929fd-04dc-59cc-917a-3786b139cbe4`; set it to send elsewhere. |
+| `AGENT_WEBHOOK_SECRET` | The shared secret your agent uses to check `X-Swipe-Feed-Signature`. Unset: nothing is sent (deliveries are recorded as `skipped`), because webhooks are never sent unsigned.          |
 
 Vercel needs `CONVEX_DEPLOY_KEY` (build), and gets `NEXT_PUBLIC_CONVEX_URL` from the build; set `CONVEX_SERVER_SECRET` there too.
 

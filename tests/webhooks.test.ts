@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { internal } from "../convex/_generated/api";
+import { DEFAULT_AGENT_WEBHOOK_URL } from "../convex/webhooks";
 import type { Backend } from "@/lib/backend";
 import { decide, upsertItems } from "@/lib/feed/items";
 import { saveRejection } from "@/lib/feed/rejections";
@@ -25,6 +26,15 @@ let sent: Sent[];
 let answer: () => Response;
 
 const saved = { secret: process.env.AGENT_WEBHOOK_SECRET, url: process.env.AGENT_WEBHOOK_URL };
+
+/** Put an env var back the way it was: unset stays unset (assigning undefined would store "undefined"). */
+const restoreEnv = (name: string, value: string | undefined) => {
+  if (value === undefined) {
+    Reflect.deleteProperty(process.env, name);
+  } else {
+    process.env[name] = value;
+  }
+};
 
 const runScheduled = async () => {
   await t.finishAllScheduledFunctions(() => {
@@ -78,8 +88,8 @@ describe("signed agent webhooks", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();
-    process.env.AGENT_WEBHOOK_URL = saved.url;
-    process.env.AGENT_WEBHOOK_SECRET = saved.secret;
+    restoreEnv("AGENT_WEBHOOK_URL", saved.url);
+    restoreEnv("AGENT_WEBHOOK_SECRET", saved.secret);
   });
 
   it("regeneration_requested goes out right away, Stripe-style signed", async () => {
@@ -174,7 +184,16 @@ describe("signed agent webhooks", () => {
     });
   });
 
-  it("is skipped with a reason when AGENT_WEBHOOK_URL or the secret is missing, and sends nothing", async () => {
+  it("goes to the default CMO automation URL when AGENT_WEBHOOK_URL is unset", async () => {
+    Reflect.deleteProperty(process.env, "AGENT_WEBHOOK_URL");
+    await decide(backend, { action: "pass", id: "002-zod" });
+    await runScheduled();
+    const [row] = await deliveries();
+    expect(sent.map((hook) => hook.url)).toStrictEqual([DEFAULT_AGENT_WEBHOOK_URL]);
+    expect(row).toMatchObject({ status: "delivered" });
+  });
+
+  it("is skipped with a reason when AGENT_WEBHOOK_SECRET is missing, and sends nothing unsigned", async () => {
     delete process.env.AGENT_WEBHOOK_SECRET;
     await decide(backend, { action: "pass", id: "002-zod" });
     await runScheduled();

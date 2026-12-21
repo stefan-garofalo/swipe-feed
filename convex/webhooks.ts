@@ -5,8 +5,9 @@
 //   X-Swipe-Feed-Delivery: <delivery id>
 //   X-Swipe-Feed-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(AGENT_WEBHOOK_SECRET, `${t}.${rawBody}`)>
 // A non-2xx answer or a network error is retried with backoff; every attempt's outcome is stored on the row, so a
-// failure is visible (GET /api/agent/webhooks) and never silently lost. Without AGENT_WEBHOOK_URL or
-// AGENT_WEBHOOK_SECRET the delivery is marked `skipped` with the reason, and nothing is sent unsigned.
+// failure is visible (GET /api/agent/webhooks) and never silently lost. AGENT_WEBHOOK_URL defaults to Stefan's CMO
+// agent automation; an explicit value overrides it. Without AGENT_WEBHOOK_SECRET the delivery is marked `skipped`
+// with the reason: nothing is ever sent unsigned.
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
@@ -37,11 +38,12 @@ export const signature = async (secret: string, timestamp: number, rawBody: stri
   return `t=${timestamp},v1=${hex(mac)}`;
 };
 
+/** Where events go when AGENT_WEBHOOK_URL is not set: the CMO agent's Cursor automation webhook. Not a secret. */
+export const DEFAULT_AGENT_WEBHOOK_URL =
+  "https://api2.cursor.sh/automations/webhook/1f9929fd-04dc-59cc-917a-3786b139cbe4";
+
 const targetUrl = () => {
-  const url = (process.env.AGENT_WEBHOOK_URL ?? "").trim();
-  if (!url) {
-    return { error: "AGENT_WEBHOOK_URL is not set" };
-  }
+  const url = (process.env.AGENT_WEBHOOK_URL ?? "").trim() || DEFAULT_AGENT_WEBHOOK_URL;
   if (
     !/^https:\/\/\S+$/u.test(url) &&
     !/^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\//u.test(url)

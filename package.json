@@ -13,7 +13,8 @@
     "prepare": "node .agents/scripts/activate-git-hooks.mjs",
     "convex:dev": "convex dev",
     "convex:deploy": "convex deploy --cmd 'npm run build'",
-    "migrate:neon": "node scripts/migrate-neon-to-convex.mjs"
+    "migrate:neon": "node scripts/migrate-neon-to-convex.mjs",
+    "vercel-build": "node scripts/vercel-build.mjs"
   },
   "dependencies": {
     "@vercel/blob": "2.9.0",

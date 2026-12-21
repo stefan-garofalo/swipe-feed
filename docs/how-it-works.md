@@ -50,7 +50,7 @@ The app warns at the top when posts are overdue and the publisher hasn't run for
 
 ## Agent webhooks
 
-Set `AGENT_WEBHOOK_URL` and `AGENT_WEBHOOK_SECRET` on the Convex deployment. Each event is a JSON POST:
+Set `AGENT_WEBHOOK_SECRET` on the Convex deployment. Events go to `AGENT_WEBHOOK_URL`, which defaults to the CMO agent's automation (`https://api2.cursor.sh/automations/webhook/1f9929fd-04dc-59cc-917a-3786b139cbe4`); set it to send them elsewhere. Each event is a JSON POST:
 
 ```
 Content-Type: application/json
@@ -84,7 +84,7 @@ X-Swipe-Feed-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(AGENT_WEBHOOK_SECRE
 
 `pieceId` and `slug` are the draft's id (its `pieces/` folder name); threads use `thread:<id>` and the thread id. Verify a delivery by recomputing the HMAC over `"<t>.<raw body>"` with your secret and comparing it to `v1` (constant time), and reject old `t` values if you want replay protection.
 
-The event row is written in the same mutation as your action, so it is never lost. Delivery runs right away; a non-2xx answer or a network error is retried after 10 s, 30 s, 2 min, 10 min, 30 min and 2 h, then the row is marked `failed` with the last error. A cron re-sends deliveries whose action never ran. Without the URL or the secret, deliveries are marked `skipped` with the reason and nothing is sent. `GET /api/agent/webhooks?status=failed` lists deliveries; `POST /api/agent/webhooks/redeliver {id}` sends one again.
+The event row is written in the same mutation as your action, so it is never lost. Delivery runs right away; a non-2xx answer or a network error is retried after 10 s, 30 s, 2 min, 10 min, 30 min and 2 h, then the row is marked `failed` with the last error. A cron re-sends deliveries whose action never ran. Without the secret, deliveries are marked `skipped` with the reason and nothing is sent: webhooks are never sent unsigned. `GET /api/agent/webhooks?status=failed` lists deliveries; `POST /api/agent/webhooks/redeliver {id}` sends one again.
 
 ## Request statuses
 
