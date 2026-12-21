@@ -118,7 +118,7 @@ describe('POST /api/mcp', () => {
     expect(init.result.capabilities.tools).toEqual({});
     const list = await rpc('tools/list', {}, 2);
     const names = list.result.tools.map((t: { name: string }) => t.name);
-    expect(names).toEqual(['list_items', 'get_item', 'update_item', 'delete_item', 'list_queue', 'get_x_status']);
+    expect(names).toEqual(['list_items', 'get_item', 'update_item', 'delete_item', 'list_queue', 'get_x_status', 'list_rejections', 'settle_rejections']);
   });
 
   it('tools/call update_item and list_queue', async () => {

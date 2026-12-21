@@ -461,6 +461,55 @@ export function startFeed(): () => void {
     c.addEventListener('pointerup', end); c.addEventListener('pointercancel', end);
   }
 
+  // ---------- rejection reason (optional, non-blocking after skip) ----------
+  let rejectFor: Card | null = null, rejectReturnToSkip = false;
+  function hideRejectBar() {
+    const bar = $('#rejectBar'); if (bar) bar.hidden = true;
+    rejectFor = null; $('#rbTxt').value = '';
+  }
+  function showRejectBar(it: Card) {
+    rejectFor = it; rejectReturnToSkip = false;
+    $('#rbTxt').value = '';
+    const bar = $('#rejectBar'); if (bar) bar.hidden = false;
+    // Don't steal focus while swiping continues — tap the field when ready.
+  }
+  function dismissRejectSheet() {
+    closeSheet(true); rejectFor = null;
+    if (rejectReturnToSkip) { rejectReturnToSkip = false; openSheet('#shSkip'); drawSkipped(); }
+  }
+  function openRejectSheet(it: Card) {
+    rejectFor = it;
+    rejectReturnToSkip = sheetOpen === '#shSkip';
+    hideRejectBar();
+    if (sheetOpen === '#shSkip') { $('#shSkip').classList.remove('on'); sheetOpen = null; $('#scrim').classList.remove('on'); }
+    $('#rejTxt').value = it.rejection?.reason || '';
+    const title = $('#rejTitle');
+    if (title.firstChild) title.firstChild.textContent = it.rejection?.reason ? 'Edit reason' : 'Why skip?';
+    openSheet('#shReject');
+    setTimeout(() => $('#rejTxt').focus(), 50);
+  }
+  async function saveRejectReason(fromBar: boolean) {
+    const it = rejectFor; if (!it) return;
+    const txt = (fromBar ? $('#rbTxt') : $('#rejTxt')).value.trim();
+    if (!txt) { if (fromBar) hideRejectBar(); else dismissRejectSheet(); return; }
+    const saveBtn = $(fromBar ? '#rbSave' : '#rejSave');
+    saveBtn.disabled = true;
+    try {
+      const r = await api('/api/rejection', { itemId: it.id, reason: txt });
+      it.rejection = r.rejection;
+      const row = SKIPPED.find(x => x.id === it.id); if (row) row.rejection = r.rejection;
+      if (fromBar) hideRejectBar(); else dismissRejectSheet();
+      toast('Reason saved');
+    } catch (e) { toast((e as Error).message); }
+    finally { saveBtn.disabled = false; }
+  }
+  $('#rbSkip').onclick = () => hideRejectBar();
+  $('#rbX').onclick = () => hideRejectBar();
+  $('#rbSave').onclick = () => saveRejectReason(true);
+  $('#rejSkip').onclick = () => dismissRejectSheet();
+  $('#rejClose').onclick = () => dismissRejectSheet();
+  $('#rejSave').onclick = () => saveRejectReason(false);
+
   // ---------- actions ----------
   async function skip() {
     const it = ITEMS[idx]; if (!it) return;
@@ -470,7 +519,11 @@ export function startFeed(): () => void {
       catch (e) { toast((e as Error).message); }
       return;
     }
-    try { await api('/api/decide', { id: it.id, action: 'pass' }); toast('Skipped', () => undoTo(it)); }
+    try {
+      await api('/api/decide', { id: it.id, action: 'pass' });
+      toast('Skipped', () => { hideRejectBar(); undoTo(it); });
+      showRejectBar(it);
+    }
     catch (e) { toast((e as Error).message); }
   }
   // Undo a post until it is handed to X: stops it and reopens the post sheet with the text as it was.
@@ -490,7 +543,11 @@ export function startFeed(): () => void {
     } catch (e) { toast((e as Error).message); }
   }
   async function undoTo(it: Card) {
-    try { await api('/api/decide', { id: it.id, action: 'undo' }); handled.delete(it.id); it.deferred = null; ITEMS.splice(idx, 0, it); render(); }
+    try {
+      if (rejectFor?.id === it.id) hideRejectBar();
+      await api('/api/decide', { id: it.id, action: 'undo' });
+      handled.delete(it.id); it.deferred = null; it.rejection = null; ITEMS.splice(idx, 0, it); render();
+    }
     catch (e) { toast((e as Error).message); }
   }
   // Later: card goes to the back of the queue without a decision (saved on the server, so the order holds across reloads and devices)
@@ -524,11 +581,18 @@ export function startFeed(): () => void {
     } catch (e) { $('#skipList').innerHTML = `<div class="sec">${esc((e as Error).message)}</div>`; }
   }
   function drawSkipped() {
-    const rows = SKIPPED.map((it, i) => `<div class="row">${it.thumb ? `<img src="${esc(it.thumb)}" alt="">` : '<div class="ic">#</div>'}<div class="b"><div class="t">${esc(it.caption || it.title)}</div>
-      <div class="s">#${esc(it.num ?? '')} · ${it.restored ? 'Back in the feed' : 'skipped ' + ago(it.skippedAt)}</div></div>
-      <button class="a" data-i="${i}"${it.restored ? ' disabled' : ''}>${it.restored ? 'Restored' : 'Restore'}</button></div>`).join('');
+    const rows = SKIPPED.map((it, i) => {
+      const rej = it.rejection;
+      const rejBlock = rej
+        ? `<div class="rej"><span class="rst ${esc(rej.status)}">${esc(rej.status)}</span>${esc(rej.reason)}</div>${rej.status === 'settled' && rej.settlementNote ? `<div class="sn">${esc(rej.settlementNote)}</div>` : ''}`
+        : (!it.restored ? '<div class="s">No reason yet</div>' : '');
+      return `<div class="row">${it.thumb ? `<img src="${esc(it.thumb)}" alt="">` : '<div class="ic">#</div>'}<div class="b"><div class="t">${esc(it.caption || it.title)}</div>
+      <div class="s">#${esc(it.num ?? '')} · ${it.restored ? 'Back in the feed' : 'skipped ' + ago(it.skippedAt)}</div>${rejBlock}</div>
+      <div class="acts">${it.restored ? '' : `<button class="a" data-r="${i}">${rej ? 'Edit reason' : 'Add reason'}</button>`}<button class="a" data-i="${i}"${it.restored ? ' disabled' : ''}>${it.restored ? 'Restored' : 'Restore'}</button></div></div>`;
+    }).join('');
     $('#skipList').innerHTML = SKIPPED.length ? `<div class="sec">${skipTotal} skipped · newest first</div>` + rows + (SKIPPED.length < skipTotal ? '<button class="pill more2" id="skipMore">Show more</button>' : '') : '<div class="sec">Nothing skipped</div>';
     $$('#skipList button[data-i]').forEach(b => b.onclick = () => restore(SKIPPED[+b.dataset.i!], b));
+    $$('#skipList button[data-r]').forEach(b => b.onclick = () => openRejectSheet(SKIPPED[+b.dataset.r!]));
     const m = $('#skipMore'); if (m) m.onclick = () => { m.disabled = true; openSkipped(true); };
   }
   async function restore(it: Card, btn: El) {
@@ -544,6 +608,7 @@ export function startFeed(): () => void {
   }
   function openSheet(id: string) {
     $('#toast').classList.remove('on'); clearTimeout(toastTimer);
+    if (id !== '#shReject') hideRejectBar();
     sheetOpen = id; $('#scrim').classList.add('on'); $(id).classList.add('on');
   }
   function closeSheet(keepCard?: boolean) {

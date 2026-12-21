@@ -9,6 +9,7 @@ import { zoned } from '../schedule/hot-hours';
 import { quoteUrl, xLength } from '../x/text';
 import { connectionStatus } from '../x/token-store';
 import { itemOut, mediaPath } from './common';
+import { clearRejection } from './rejections';
 import { requestAction } from './requests';
 
 const OPEN_POST = ['queued', 'claimed', 'posting'];
@@ -232,6 +233,7 @@ export async function agentPatchItem(db: DB, id: string, b: AgentPatch) {
         if (!c.ok) return c;
       }
       await db.delete(decisions).where(eq(decisions.itemId, id));
+      await clearRejection(db, id);
       await db.update(items).set({ deferredAt: null, updatedAt: t }).where(eq(items.id, id));
     } else if (dec === 'pass' || dec === 'skip') {
       if (bundle.decision?.requestId && OPEN_POST.includes(bundle.request?.status || '')) {
@@ -283,6 +285,7 @@ export async function agentDeleteItem(db: DB, id: string) {
     await db.update(threads).set({ parts, updatedAt: now() }).where(eq(threads.id, th.id));
   }
   await db.delete(decisions).where(eq(decisions.itemId, id));
+  await clearRejection(db, id);
   await db.delete(items).where(eq(items.id, id));
   return json({ ok: true, deleted: id });
 }

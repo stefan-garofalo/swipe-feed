@@ -62,8 +62,9 @@ Optional. Set `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, and `VAPID_SUBJECT` (a `m
 
 Agents can read and edit the feed without the phone form:
 
-- REST (`Authorization: Bearer $AGENT_TOKEN`): `GET/PATCH/DELETE /api/agent/items…`, `GET /api/agent/queue`
-- MCP over HTTP: `POST /api/mcp` (JSON-RPC: `tools/list`, `tools/call` for `list_items`, `get_item`, `update_item`, `delete_item`, `list_queue`, `get_x_status`)
+- REST (`Authorization: Bearer $AGENT_TOKEN`): `GET/PATCH/DELETE /api/agent/items…`, `GET /api/agent/queue`, `GET /api/agent/rejections?status=open|settled|all`, `POST /api/agent/rejections/settle` (`{ ids, note? }` — ids may be rejection ids or item ids)
+- CLI: `node scripts/feed.mjs rejections [--status open|settled|all]`, `node scripts/feed.mjs settle <id>... [--note "..."]`
+- MCP over HTTP: `POST /api/mcp` (JSON-RPC: `tools/list`, `tools/call` for `list_items`, `get_item`, `update_item`, `delete_item`, `list_queue`, `get_x_status`, `list_rejections`, `settle_rejections`)
 
 When an auto-scheduled post comes due, the publisher checks again: if something went out less than the gap ago (a "Now" post, say), or the slot passed more than an hour ago outside the window, the post moves to the next free slot instead of going out. Times you pick yourself and "Now" are not moved. Posts you make outside the app aren't seen.
 
