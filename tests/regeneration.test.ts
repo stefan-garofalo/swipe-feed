@@ -186,13 +186,30 @@ describe("regeneration", () => {
 
   describe("detail for every kind of Activity row", () => {
     it("opens a scheduled post's card and a batch request without an item", async () => {
+      await run(
+        upsert([
+          piece(2, {
+            alts: ["Alt A", "Alt B"],
+            caption: "Draft caption",
+            media: "m/p2.png",
+            version: 2,
+          }),
+        ]),
+      );
       const posted = await run(
         decide({ action: "post", caption: "hello", id: "p2", when: "auto" }),
       );
       const batch = await run(newBatch({ count: 5, images: null, text: "ideas about Effect" }));
       const scheduled = await run(detail({ requestId: must(posted.requestId, "post") }));
       const batchDetail = await run(detail({ requestId: batch.requestId }));
-      expect(scheduled.item).toMatchObject({ id: "p2", where: "scheduled" });
+      expect(scheduled.item).toMatchObject({
+        alts: ["Alt A", "Alt B"],
+        caption: "Draft caption",
+        decision: { caption: "hello" },
+        id: "p2",
+        where: "scheduled",
+      });
+      expect(scheduled.item?.media).toMatch(/\/api\/media\/m\/p2\.png$/u);
       expect(batchDetail).toMatchObject({
         item: null,
         request: { kind: "batch", payload: { count: 5, text: "ideas about Effect" } },
