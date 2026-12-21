@@ -1,7 +1,7 @@
 // The phone's own Convex writes (convex/owner.ts): the owner token that authorizes them, the same answers and stored
 // state as the server twins the Next.js routes call, and the "when" of an approval resolved inside Convex.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api } from "../convex/_generated/api";
+import { api, internal } from "../convex/_generated/api";
 import type { TableNames } from "../convex/_generated/dataModel";
 import { jsonOf } from "../convex/lib/json";
 import type { Json } from "../convex/lib/json";
@@ -87,11 +87,16 @@ const TABLES: readonly TableNames[] = [
  */
 const stored = async (t: TestConvex) => {
   // Convex's own `_id` / `_creationTime` count every document, including the hand-off a phone write schedules
-  // (convex/lib/handoff.ts), and are never exposed, so the twins compare the app's fields only.
+  // (convex/lib/handoff.ts), and are never exposed, so the twins compare the app's fields only. The `appUrl` kv row
+  // is written only by owner hand-offs (cron fallback); server twins leave that to Next.js follow-up.
   const tables = await Promise.all(
     TABLES.map(async (table) => {
       const docs = await rows(t, table);
-      return [table, docs.map(({ _creationTime, _id, ...fields }) => fields)];
+      const fields = docs.map(({ _creationTime, _id, ...rest }) => rest);
+      return [
+        table,
+        table === "kv" ? fields.filter((row) => !("k" in row && row.k === "appUrl")) : fields,
+      ];
     }),
   );
   const events = await rows(t, "webhookDeliveries");
@@ -401,6 +406,41 @@ describe("the phone's writes", () => {
         at("2026-12-21", "17:30"),
         at("2026-12-22", "15:00"),
       ]);
+    });
+
+    it("Schedule and a reschedule are handed to the server at runAt", async () => {
+      const t = await deployment();
+      const answer = await t.mutation(api.owner.decide, {
+        body: { action: "post", caption: "cap p1", id: "p1", when: "auto" },
+        token: ownerTokenFor(),
+      });
+      const requestId = "requestId" in answer ? answer.requestId : "";
+      const runAt = "runAt" in answer ? answer.runAt : null;
+      const later = at("2026-12-21", "18:00");
+      await t.mutation(api.owner.requestAction, {
+        action: "reschedule",
+        id: requestId ?? "",
+        scheduleAt: later,
+        token: ownerTokenFor(),
+      });
+      const jobs = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+      const handoffs = jobs
+        .filter((job) => job.name === "handoff:send")
+        .map((job) => ({ args: jsonOf(job.args[0]), at: job.scheduledTime }))
+        .toSorted((left, right) => left.at - right.at);
+      expect(handoffs).toStrictEqual([
+        {
+          args: { appUrl: "https://feed.example", publish: true, requestId },
+          at: Date.parse(runAt ?? ""),
+        },
+        {
+          args: { appUrl: "https://feed.example", publish: true, requestId },
+          at: Date.parse(later),
+        },
+      ]);
+      await expect(t.query(internal.handoff.rememberedUrl, {})).resolves.toBe(
+        "https://feed.example",
+      );
     });
 
     it("the spacing set in the Activity sheet beats the default, and only whole minutes from 30 to 360", async () => {

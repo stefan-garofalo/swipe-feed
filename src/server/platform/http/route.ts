@@ -119,14 +119,17 @@ export const ownerOrConvexRoute =
       }),
     );
 
-/** Vercel Cron, with `Authorization: Bearer $CRON_SECRET`. */
+/**
+ * Vercel Cron (`Authorization: Bearer $CRON_SECRET`) or the Convex publish cron
+ * (`Authorization: Bearer $CONVEX_SERVER_SECRET`, see convex/handoff.ts `kickPublish`).
+ */
 export const cronRoute =
   <P, R>(program: RouteProgram<P, R>): Route<P, R | Auth> =>
   (request, params) =>
     answer(
       Effect.gen(function* () {
         const auth = yield* Auth;
-        if (!auth.isCron(request)) {
+        if (!(auth.isCron(request) || auth.isConvex(request))) {
           return yield* new Unauthorized({ message: "cron secret required" });
         }
         return yield* program(request, params);

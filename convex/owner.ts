@@ -14,7 +14,7 @@ import {
   defer as deferItem,
   restore as restoreItem,
 } from "./lib/feed";
-import { handOff, handOffRetry } from "./lib/handoff";
+import { handOff, handOffQueued, handOffRetry } from "./lib/handoff";
 import { decodeLoose, jsonOf } from "./lib/json";
 import { SaveBody, saveAndAnnounce } from "./lib/rejections";
 import { newBatch, reorder as reorderPosts, requestAction as actOnRequest } from "./lib/requests";
@@ -93,9 +93,15 @@ export const requestAction = mutation({
       ctx,
       asOwner(token, (cfg) =>
         asResult(
-          Effect.tap(actOnRequest(action, id, jsonOf(scheduleAt), cfg), () =>
-            action === "retry" ? handOffRetry(id, cfg) : Effect.void,
-          ),
+          Effect.tap(actOnRequest(action, id, jsonOf(scheduleAt), cfg), () => {
+            if (action === "retry") {
+              return handOffRetry(id, cfg);
+            }
+            if (action === "reschedule") {
+              return handOffQueued(id, cfg);
+            }
+            return Effect.void;
+          }),
         ),
       ),
     ),

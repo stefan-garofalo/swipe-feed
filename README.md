@@ -45,13 +45,9 @@ The repo also has an analytics app for your own X posts ([analytics/](analytics)
 
 ### Scheduled posting
 
-[vercel.json](vercel.json) runs `GET /api/cron/publish` once a day (`0 14 * * *`), because Vercel's Hobby plan only allows daily cron jobs. Vercel sends `Authorization: Bearer $CRON_SECRET`; anything else gets a 401. Each run publishes due posts and threads, recovers runs that died mid-flight, and retries webhook relays. "Post now" doesn't wait for the cron: after the phone records it, it calls `POST /api/follow-up`, which publishes from that function once the undo window ends (Next.js `after()`).
+Scheduled posts publish on time through Convex: approving with Schedule or a picked time schedules a hand-off at `runAt`, and `convex/crons.ts` also POSTs `/api/cron/publish` every 5 minutes as a backstop (stale claims, missed rows, failed relays). Set `APP_URL` on the Convex deployment to your public origin (or approve once from the phone so the origin is stored). The kick uses `Authorization: Bearer $CONVEX_SERVER_SECRET`.
 
-Scheduled posts need the publisher every 5 minutes. On Pro, change the schedule to `*/5 * * * *`. On Hobby, point an external scheduler (GitHub Actions, cron-job.org) at `https://<your-app>/api/cron/publish` every 5 minutes with the same bearer header:
-
-```
-curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://your-app.vercel.app/api/cron/publish
-```
+[vercel.json](vercel.json) still runs `GET /api/cron/publish` once a day (`0 14 * * *`) on Hobby as a spare belt; Vercel sends `Authorization: Bearer $CRON_SECRET`. "Post now" does not wait for either cron: after the phone records it, Convex (and the phone as a faster path) calls `POST /api/follow-up`, which publishes once the undo window ends.
 
 ### Hot hours
 
@@ -192,6 +188,7 @@ Set these on the Convex deployment (dashboard > Settings > Environment Variables
 | Name                   | Value                                                                                                                                                                                  |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `CONVEX_SERVER_SECRET` | The same value as in Vercel: 32+ random characters (`openssl rand -hex 32`). Every function the server calls checks it; the phone's view and owner tokens are signed with it.          |
+| `APP_URL`              | Public origin of the app (no trailing slash), e.g. `https://your-app.vercel.app`. Used by the Convex publish cron to call `/api/cron/publish`. Optional if the phone has approved once (origin is stored) or `SWIPE_FEED_URL` is set. |
 | `AGENT_WEBHOOK_URL`    | Where your agent receives events. Defaults to the CMO agent's automation, `https://api2.cursor.sh/automations/webhook/1f9929fd-04dc-59cc-917a-3786b139cbe4`; set it to send elsewhere. |
 | `AGENT_WEBHOOK_SECRET` | The shared secret your agent uses to check `X-Swipe-Feed-Signature`. Unset: nothing is sent (deliveries are recorded as `skipped`), because webhooks are never sent unsigned.          |
 

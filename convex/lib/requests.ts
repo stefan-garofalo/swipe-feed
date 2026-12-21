@@ -21,9 +21,7 @@ import {
   threadForRequest,
 } from "./db";
 import type { Item, Req } from "./db";
-import type { Refused } from "./effect/errors";
 import { read, write } from "./effect/services";
-import type { Reader, Writer } from "./effect/services";
 import { refuse } from "./errors";
 import { emit, pieceOf } from "./events";
 import {
@@ -202,7 +200,12 @@ export const reschedule = Effect.fn("Requests.reschedule")(function* (
   const updatedAt = yield* now;
   yield* write((ctx) => ctx.db.patch(request._id, { runAt: at, scheduleMode: "at", updatedAt }));
   yield* patchDecisionsForRequest(request.id, { scheduleAt: at, status: "scheduled" });
-  return { ok: true as const };
+  return {
+    ok: true as const,
+    requestId: request.id,
+    runAt: iso(at),
+    when: "at" as const,
+  };
 });
 
 export const retryRequest = Effect.fn("Requests.retry")(function* (request: Req) {
@@ -253,7 +256,7 @@ export const requestAction = Effect.fn("Requests.action")(function* (
   id: string,
   scheduleAt: Json | undefined,
   cfg: Cfg,
-): Effect.fn.Return<Canceled, Refused, Reader | Writer> {
+) {
   if (name === "cancel") {
     const before = yield* requestDoc(id);
     const result = yield* cancelRequest(id);
