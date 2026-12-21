@@ -29,6 +29,12 @@ main{flex:1;position:relative;margin:0 12px;min-height:0;min-width:0}
 .more.on{display:block}
 .more p{margin:6px 0}
 .tag{display:inline-block;font-size:12px;color:#0a0a0a;background:var(--fg);border-radius:6px;padding:1px 6px;margin-right:6px}
+a.tag.qlink{padding:6px 10px;text-decoration:none;touch-action:manipulation;vertical-align:middle}
+a.tag.qlink:active{opacity:.85}
+.qsnip{margin:8px 0 0;font-size:13px;line-height:1.35;color:var(--mu);white-space:pre-wrap;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+a.qinfo{display:block;color:inherit;text-decoration:none;touch-action:manipulation}
+a.qinfo:active .qsnip{color:#cfcfcf}
+.tile .qsnip{-webkit-line-clamp:2;margin-top:6px}
 .stamp{position:absolute;top:18px;padding:6px 12px;border-radius:10px;font-weight:700;font-size:20px;letter-spacing:.5px;opacity:0;border:2px solid}
 .stamp.l{right:18px;color:var(--no);border-color:var(--no);transform:rotate(8deg)}
 .stamp.r{left:18px;color:var(--go);border-color:var(--go);transform:rotate(-8deg)}
@@ -181,6 +187,8 @@ body.grid footer,body.grid .hint{display:none}
 .tacts .mk{margin-right:auto;align-self:center;font-size:12.5px;color:var(--mu);padding:0 2px}
 .qbox{display:grid;gap:6px;margin:10px 0 2px}.qbox label{font-size:12px;color:var(--mu)}.qbox input{font:inherit;font-size:15px;padding:10px 12px;border-radius:10px;border:1px solid var(--ln);background:transparent;color:inherit;width:100%;box-sizing:border-box}.qbox input.bad{border-color:#e5484d}
 .qprev{border:1px solid var(--ln);border-radius:12px;padding:10px 12px;font-size:14px;line-height:1.35}.qprev span{color:var(--mu)}.qprev p{margin:4px 0 0;white-space:pre-wrap;max-height:7.2em;overflow:auto}
+.qprev a.qhead{color:inherit;text-decoration:none;display:inline-block;touch-action:manipulation}.qprev a.qhead:active{opacity:.85}
+.qprev a.qopen{display:inline-block;margin-top:10px;padding:8px 0;font-size:13px;color:var(--fg);text-decoration:underline;touch-action:manipulation}
 /* ---- added in the Vercel port ---- */
 .seg button{white-space:nowrap}
 .slot{font-size:13px;color:var(--mu);margin:8px 2px 0;min-height:18px}

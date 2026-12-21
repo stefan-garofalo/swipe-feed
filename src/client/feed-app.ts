@@ -2,7 +2,7 @@
 // Schedule (next hot-hours slot) is the default when you post, captions can start empty with notes and caption
 // options as chips, uploads go straight to Vercel Blob, and sign-in is the app's own passcode page.
 import { upload } from '@vercel/blob/client';
-import { X_POST, xLength } from '@/lib/x/text';
+import { X_POST, quoteUrl, xLength } from '@/lib/x/text';
 
 type Card = Record<string, any> & { id: string };
 type El = HTMLInputElement;
@@ -249,16 +249,44 @@ export function startFeed(): () => void {
     c.innerHTML = `<div class="media" style="aspect-ratio:${ratio}">${media}<div class="stamp r">POST</div><div class="stamp l">SKIP</div><div class="stamp u">LATER</div></div>
       <div class="txt">${cap}
       <div class="meta">${it.edited ? '<span class="tag">Updated</span>' : ''}${it.deferred ? '<span class="tag">Later</span>' : ''}${thTag(it)}${qTag(it)}#${esc(it.num ?? '')} · ${esc(it.title || '')}${extra ? ' · <button class="mb" style="color:inherit;text-decoration:underline">details</button>' : ''} · <button class="tbtn mk">Make a thread</button></div>
+      ${qSnip(it)}
       <div class="more">${extra}</div></div>`;
     const mk = c.querySelector('.mk') as HTMLElement | null; if (mk) mk.onclick = e => { e.stopPropagation(); makeThread(it); };
     const mb = c.querySelector('.mb') as HTMLElement | null; if (mb) mb.onclick = e => { e.stopPropagation(); c.querySelector('.more')!.classList.toggle('on'); };
+    bindQuoteLinks(c);
     const v = c.querySelector('video'), s = c.querySelector('.snd') as HTMLElement | null;
     if (s && v) s.onclick = e => { e.stopPropagation(); v.muted = !v.muted; s.style.opacity = v.muted ? '1' : '.5'; };
     return c;
   }
   const batchCount = (it: Card) => it.batch ? ITEMS.filter(x => !x.thread && x.batch === it.batch).length : 0;
-  // A piece stays its own card when a thread uses it; the tag says so.
-  const qTag = (it: Card) => it.quote ? `<span class="tag">Quotes @${esc(it.quote.handle || 'post')}</span>` : '';
+  // Safe X post link only — never render javascript: or non-X URLs as href.
+  const safeQuoteHref = (it: Card) => it.quote ? quoteUrl(it.quote.url) : null;
+  // A piece stays its own card when a thread uses it; the tag says so. When a quote URL is valid, the tag opens it on X.
+  const qTag = (it: Card) => {
+    if (!it.quote) return '';
+    const label = `Quotes @${esc(it.quote.handle || 'post')}`;
+    const href = safeQuoteHref(it);
+    return href
+      ? `<a class="tag qlink" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`
+      : `<span class="tag">${label}</span>`;
+  };
+  // Quoted tweet snippet under the meta row — readable context without crowding the media.
+  const qSnip = (it: Card) => {
+    const text = String(it.quote?.text || '').trim();
+    if (!text) return '';
+    const href = safeQuoteHref(it);
+    const body = `<p class="qsnip">${esc(text)}</p>`;
+    return href
+      ? `<a class="qinfo" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${body}</a>`
+      : body;
+  };
+  // Keep quote taps from starting a swipe or bubbling into other card handlers.
+  const bindQuoteLinks = (root: ParentNode) => {
+    $$('a.qlink, a.qinfo', root).forEach(a => {
+      a.onclick = e => e.stopPropagation();
+      a.onpointerdown = e => e.stopPropagation();
+    });
+  };
   const thTag = (it: Card) => !it.inThread || it.thread ? '' : `<span class="tag">${it.inThread === 'draft' ? 'In a thread' : ['posted', 'done'].includes(it.inThread) ? 'Thread posted' : ['queued', 'posting', 'scheduled', 'claimed'].includes(it.inThread) ? 'Thread posting' : 'In a thread'}</span>`;
 
   // ---------- grid view (desktop) ----------
@@ -299,7 +327,7 @@ export function startFeed(): () => void {
     const cap = it.thread ? (it.parts[0]?.text || it.title) : (it.caption || it.numbers || it.title);
     const tags = (it.edited ? '<span class="tag">Updated</span>' : '') + (it.deferred ? '<span class="tag">Later</span>' : '') + (it.thread ? `<span class="tag">Thread · ${it.parts.length} posts</span>` : thTag(it) + qTag(it));
     t.innerHTML = `<button class="tmed" aria-label="Open this card">${media}</button>
-      <div class="tbody"><p class="tcap" title="${esc(cap)}">${esc(cap)}</p><div class="meta">${tags}${it.thread ? esc(it.title) : `#${esc(it.num ?? '')} · ${esc(it.title || '')}`}</div></div>
+      <div class="tbody"><p class="tcap" title="${esc(cap)}">${esc(cap)}</p><div class="meta">${tags}${it.thread ? esc(it.title) : `#${esc(it.num ?? '')} · ${esc(it.title || '')}`}</div>${qSnip(it)}</div>
       <div class="tacts">${!it.thread ? `<button class="tbtn mk">Make a thread</button>` : ''}
         <button class="act no" data-a="skip" aria-label="Skip" title="Skip (←)"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
         <button class="act lt" data-a="later" aria-label="Later" title="Send to back (↑)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg></button>
@@ -311,6 +339,7 @@ export function startFeed(): () => void {
     const run: Record<string, () => void> = { skip, later, edit: openEdit, post: openPost };
     $$('[data-a]', t).forEach(b => b.onclick = () => { if (!busy && pick(t._it!)) run[b.dataset.a!](); });
     const mk = t.querySelector('.mk') as HTMLElement | null; if (mk) mk.onclick = () => makeThread(t._it!);
+    bindQuoteLinks(t);
     return t;
   }
   function renderGrid() {
@@ -562,7 +591,7 @@ export function startFeed(): () => void {
   function updPostBtn() {
     const v = $('#pCap').value.trim(), n = xLength(v);
     $('#pCount').textContent = `${n} / ${CAP_MAX}`; $('#pCount').classList.toggle('over', n > CAP_MAX);
-    const qv = $('#pQuote').value.trim(), qok = !qv || X_POST.test(qv);
+    const qv = $('#pQuote').value.trim(), qok = !qv || !!quoteUrl(qv);
     $('#pGo').disabled = !v || n > CAP_MAX || !qok || (when === 'at' && !$('#pAt').value) || (when === 'auto' && !SLOT);
     const q = qv && qok ? 'quote post' : 'post';
     $('#pGo').textContent = when === 'at' && $('#pAt').value ? `Schedule ${q} for ${fmtTime(new Date($('#pAt').value).toISOString())}`
@@ -581,8 +610,19 @@ export function startFeed(): () => void {
   // Quote posts: a piece can carry the X post it answers. The link is editable; the preview shows only for the link the agent supplied.
   function drawQuote(it: Card) {
     const v = $('#pQuote').value.trim(), q = it && it.quote, p = $('#pQPrev');
-    $('#pQuote').classList.toggle('bad', !!v && !X_POST.test(v));
-    if (q && v && v.startsWith(q.url)) { p.hidden = false; p.innerHTML = `<b>${esc(q.name || '')}</b> <span>@${esc(q.handle || '')}</span><p>${esc(q.text || '')}</p>`; } else { p.hidden = true; p.innerHTML = ''; }
+    $('#pQuote').classList.toggle('bad', !!v && !quoteUrl(v));
+    const href = quoteUrl(v) || (q ? quoteUrl(q.url) : null);
+    if (q && v && (v.startsWith(q.url) || (href && quoteUrl(q.url) === href))) {
+      p.hidden = false;
+      const who = `<b>${esc(q.name || '')}</b> <span>@${esc(q.handle || '')}</span>`;
+      const head = href
+        ? `<a class="qhead" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${who}</a>`
+        : who;
+      const open = href
+        ? `<a class="qopen" href="${esc(href)}" target="_blank" rel="noopener noreferrer">Open on X</a>`
+        : '';
+      p.innerHTML = `${head}<p>${esc(q.text || '')}</p>${open}`;
+    } else { p.hidden = true; p.innerHTML = ''; }
     updPostBtn();
   }
   $('#pQuote').oninput = () => drawQuote(ITEMS[idx]);
