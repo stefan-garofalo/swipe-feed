@@ -1,6 +1,8 @@
-import { agentRoute } from '@/lib/route';
-import { json } from '@/lib/http';
-import { media } from '@/lib/db/schema';
+import { api } from "@convex/_generated/api";
+import { json } from "@/lib/http";
+import { agentRoute } from "@/lib/route";
 
 /** Every stored media key, so the CLI uploads only what changed. */
-export const GET = agentRoute(async (_req, db) => json({ keys: (await db.select({ key: media.key }).from(media)).map(r => r.key) }));
+export const GET = agentRoute(async (_request, backend) =>
+  json({ keys: await backend.query(api.media.keys, {}) }),
+);

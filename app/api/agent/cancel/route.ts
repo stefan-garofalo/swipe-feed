@@ -1,5 +1,8 @@
-import { agentRoute } from '@/lib/route';
-import { readBody } from '@/lib/http';
-import { requestAction } from '@/lib/feed/requests';
+import { agentCancel } from "@/lib/feed/requests";
+import { readBody } from "@/lib/http";
+import { agentRoute } from "@/lib/route";
 
-export const POST = agentRoute(async (req, db) => requestAction(db, { id: (await readBody(req)).id, action: 'cancel' }));
+export const POST = agentRoute(async (request, backend) => {
+  const body = await readBody(request);
+  return agentCancel(backend, body.id);
+});

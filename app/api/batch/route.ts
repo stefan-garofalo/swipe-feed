@@ -1,11 +1,9 @@
-import { after } from 'next/server';
-import { ownerRoute } from '@/lib/route';
-import { json, readBody } from '@/lib/http';
-import { newRequest, refKeys } from '@/lib/feed/common';
-import { followUp } from '@/lib/follow-up';
+import { after } from "next/server";
+import { newBatch } from "@/lib/feed/requests";
+import { followUp } from "@/lib/follow-up";
+import { readBody } from "@/lib/http";
+import { ownerRoute } from "@/lib/route";
 
-export const POST = ownerRoute(async (req, db) => {
-  const b = await readBody(req), count = Math.max(1, Math.min(40, parseInt(String(b.count), 10) || 10)), images = refKeys(b.images);
-  const id = await newRequest(db, 'batch', null, { text: String(b.text ?? '').trim().slice(0, 4000), count, ...(images.length ? { images } : {}) });
-  return followUp(json({ ok: true, requestId: id, relay: true }), db, after);
-});
+export const POST = ownerRoute(async (request, backend) =>
+  followUp(await newBatch(backend, await readBody(request)), backend, after),
+);

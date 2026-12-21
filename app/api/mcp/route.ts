@@ -1,30 +1,37 @@
 // Streamable HTTP MCP (JSON-RPC 2.0). Authenticate with Authorization: Bearer $AGENT_TOKEN.
-import { agentFromRequest } from '@/lib/auth';
-import { getDb } from '@/lib/db';
-import { bad, errorResponse } from '@/lib/http';
-import { handleMcp } from '@/lib/mcp';
+import { agentFromRequest } from "@/lib/auth";
+import { getBackend } from "@/lib/backend";
+import { bad, errorResponse } from "@/lib/http";
+import { handleMcp, TOOL_NAMES } from "@/lib/mcp";
 
-export const runtime = 'nodejs';
-export const dynamic = 'force-dynamic';
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-async function mcp(req: Request) {
+export const POST = async (request: Request) => {
   try {
-    if (!agentFromRequest(req)) return bad('agent token required', 401);
-    return await handleMcp(req, await getDb());
-  } catch (e) { return errorResponse(e); }
-}
-
-export const POST = mcp;
+    if (!agentFromRequest(request)) {
+      return bad("agent token required", 401);
+    }
+    return await handleMcp(request, getBackend());
+  } catch (error) {
+    return errorResponse(error);
+  }
+};
 
 /** Optional discovery for MCP clients that probe with GET. */
-export const GET = async (req: Request) => {
-  if (!agentFromRequest(req)) return bad('agent token required', 401);
-  return Response.json({
-    name: 'swipe-feed',
-    transport: 'streamable-http',
-    protocolVersion: '2024-11-05',
-    endpoints: { rpc: '/api/mcp' },
-    tools: ['list_items', 'get_item', 'update_item', 'delete_item', 'list_queue', 'get_x_status'],
-  }, { headers: { 'cache-control': 'no-store' } });
+export const GET = (request: Request) => {
+  if (!agentFromRequest(request)) {
+    return bad("agent token required", 401);
+  }
+  return Response.json(
+    {
+      endpoints: { rpc: "/api/mcp" },
+      name: "swipe-feed",
+      protocolVersion: "2024-11-05",
+      tools: TOOL_NAMES,
+      transport: "streamable-http",
+    },
+    { headers: { "cache-control": "no-store" } },
+  );
 };

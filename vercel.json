@@ -1,10 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "framework": "nextjs",
+  "buildCommand": "npx convex deploy --cmd 'npm run build'",
   "crons": [
     {
       "path": "/api/cron/publish",
       "schedule": "0 14 * * *"
     }
-  ]
+  ],
+  "framework": "nextjs"
 }

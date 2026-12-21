@@ -41,7 +41,15 @@ Publishing each piece as it finishes matters: with live updates, drafts appear w
 ## 3. What the app sends
 
 ```json
-{"id": "request uuid", "kind": "edit", "piece": 42, "title": "Draft title", "text": "Your note, plus links to any reference images", "count": "", "images": ["https://your-app/api/media/refs/..."]}
+{
+  "id": "request uuid",
+  "kind": "edit",
+  "piece": 42,
+  "title": "Draft title",
+  "text": "Your note, plus links to any reference images",
+  "count": "",
+  "images": ["https://your-app/api/media/refs/..."]
+}
 ```
 
 For an edit to a drafted thread, `piece` is `"thread"` and the text ends with the thread id and the `scripts/feed.mjs thread get` and `thread put` commands to use. The image links need the agent token; `feed.mjs refs <id>` downloads them.

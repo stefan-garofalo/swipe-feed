@@ -1,12 +1,9 @@
-// One place to read the time, so tests can move it.
-let offsetMs = 0;
-let fixed: number | null = null;
-export const nowMs = () => (fixed ?? Date.now()) + offsetMs;
+// One place to read the time. Tests move it with vi.setSystemTime (fake Date), which Convex functions see too.
+import { setTimeout as delay } from "node:timers/promises";
+
+export const nowMs = () => Date.now();
 export const now = () => new Date(nowMs());
-export const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
-export const clock = {
-  set(at: Date | number | null) { fixed = at == null ? null : +at; offsetMs = 0; },
-  advance(ms: number) { offsetMs += ms; },
-  reset() { fixed = null; offsetMs = 0; },
+export const iso = (date: Date | null | undefined) => (date ? date.toISOString() : null);
+export const sleep = async (ms: number) => {
+  await delay(ms);
 };
-export const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));

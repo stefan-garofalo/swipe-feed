@@ -1,17 +1,33 @@
 // Owner taps Connect X: remember a PKCE verifier for this attempt, then send the browser to X to authorize.
-import { ownerFromRequest } from '@/lib/auth';
-import { getDb } from '@/lib/db';
-import { errorResponse } from '@/lib/http';
-import { originOf, startConnect } from '@/lib/x/connect';
+import { ownerFromRequest } from "@/lib/auth";
+import { getBackend } from "@/lib/backend";
+import { errorResponse } from "@/lib/http";
+import { originOf, startConnect } from "@/lib/x/connect";
 
-export const dynamic = 'force-dynamic';
+export const dynamic = "force-dynamic";
 
-export async function GET(req: Request) {
+export const GET = async (request: Request) => {
   try {
-    const home = originOf(req);
-    if (!ownerFromRequest(req)) return Response.redirect(`${home}/login`, 303);
-    const r = await startConnect(await getDb(), req);
-    if ('error' in r) return Response.redirect(`${home}/?x=error&reason=${encodeURIComponent(r.error!)}`, 303);
-    return new Response(null, { status: 303, headers: { location: r.url, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
-  } catch (e) { return errorResponse(e); }
-}
+    const home = originOf(request);
+    if (!ownerFromRequest(request)) {
+      return Response.redirect(`${home}/login`, 303);
+    }
+    const result = await startConnect(getBackend(), request);
+    if ("error" in result) {
+      return Response.redirect(
+        `${home}/?x=error&reason=${encodeURIComponent(result.error ?? "")}`,
+        303,
+      );
+    }
+    return new Response(null, {
+      headers: {
+        "cache-control": "no-store",
+        location: result.url,
+        "referrer-policy": "no-referrer",
+      },
+      status: 303,
+    });
+  } catch (error) {
+    return errorResponse(error);
+  }
+};

@@ -11,3 +11,4 @@ next-env.d.ts
 refs/
 pieces/*
 !pieces/example-still/
+.convex/

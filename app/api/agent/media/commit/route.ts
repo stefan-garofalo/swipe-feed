@@ -1,18 +1,27 @@
 // Step 2 of a media upload: record the stored object (checked against Blob) so drafts can point at it.
-import { head } from '@vercel/blob';
-import { agentRoute } from '@/lib/route';
-import { bad, json, readBody } from '@/lib/http';
-import { media } from '@/lib/db/schema';
-import { now } from '@/lib/clock';
-import { requireBlob, validKey } from '@/lib/media';
+import { head } from "@vercel/blob";
+import { api } from "@convex/_generated/api";
+import { bad, json, readBody } from "@/lib/http";
+import { requireBlob, validKey } from "@/lib/media";
+import { agentRoute } from "@/lib/route";
 
-export const POST = agentRoute(async (req, db) => {
+export const POST = agentRoute(async (request, backend) => {
   requireBlob();
-  const key = String((await readBody(req)).key ?? '');
-  if (!validKey(key)) return bad('bad key');
-  const h = await head(key).catch(() => null);
-  if (!h) return bad('not found in Blob storage; upload it first', 404);
-  const row = { key, url: h.url, contentType: h.contentType || 'application/octet-stream', size: h.size, createdAt: now() };
-  await db.insert(media).values(row).onConflictDoUpdate({ target: media.key, set: row });
-  return json({ ok: true, key, size: h.size, contentType: row.contentType });
+  const body = await readBody(request);
+  const key = String(body.key ?? "");
+  if (!validKey(key)) {
+    return bad("bad key");
+  }
+  const stored = await head(key).catch(() => null);
+  if (!stored) {
+    return bad("not found in Blob storage; upload it first", 404);
+  }
+  const contentType = stored.contentType || "application/octet-stream";
+  await backend.mutation(api.media.commit, {
+    contentType,
+    key,
+    size: stored.size,
+    url: stored.url,
+  });
+  return json({ contentType, key, ok: true, size: stored.size });
 });
