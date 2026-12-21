@@ -1,0 +1,3 @@
+{
+  "ignorePatterns": [".agents/lint/oxlint/**", "**/oxlint.config.ts", "convex/_generated/**"]
+}

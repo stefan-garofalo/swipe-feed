@@ -1,0 +1,11 @@
+# Rule Registry
+
+Every project rule, one row each. Read a rule when its path trigger or task trigger matches the work. `.agents/rules/packs/` belongs to `hi update`; no installed Pack ships a rule today.
+
+| Id                             | Scope    | Path trigger                                                                                                       | Task trigger                                                               | File                                                               |
+| ------------------------------ | -------- | ------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| `backend.convex-auth-boundary` | backend  | `convex/**`, `src/lib/backend.ts`, `app/api/**`                                                                    | adding or changing a Convex function or a route that calls one             | [backend/convex-auth-boundary.md](backend/convex-auth-boundary.md) |
+| `backend.agent-event-outbox`   | backend  | `convex/lib/feed.ts`, `convex/lib/threads.ts`, `convex/publisher.ts`, `convex/rejections.ts`, `convex/webhooks.ts` | a new or changed owner interaction the agent must hear about               | [backend/agent-event-outbox.md](backend/agent-event-outbox.md)     |
+| `backend.json-boundary`        | backend  | `src/lib/**`, `convex/**`, `app/api/**`                                                                            | reading a request body, agent payload, stored kv value or third-party JSON | [backend/json-boundary.md](backend/json-boundary.md)               |
+| `backend.publish-never-twice`  | backend  | `src/lib/publish/**`, `convex/publisher.ts`                                                                        | changing how posts or threads are sent to X                                | [backend/publish-never-twice.md](backend/publish-never-twice.md)   |
+| `frontend.live-client-modules` | frontend | `src/client/**`, `src/components/**`, `app/feed.css`                                                               | changing the phone UI                                                      | [frontend/live-client-modules.md](frontend/live-client-modules.md) |
