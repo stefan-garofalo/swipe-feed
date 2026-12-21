@@ -14,8 +14,8 @@ import { FollowUpBody } from "./schemas";
 const CRON_BUDGET_MS = 270_000;
 
 /**
- * Vercel Cron (vercel.json) calls this with Authorization: Bearer $CRON_SECRET. Publishes due posts and threads,
- * recovers runs that died mid-flight, and retries webhook relays.
+ * Vercel Cron (vercel.json, `$CRON_SECRET`) or the Convex publish cron (`kickPublish`, `$CONVEX_SERVER_SECRET`) call
+ * this. Publishes due posts and threads, recovers runs that died mid-flight, and retries webhook relays.
  */
 export const cronPublishRoute = cronRoute(() =>
   Effect.gen(function* () {

@@ -55,7 +55,13 @@ const scheduling = Context.make(Scheduler.Scheduler, new Scheduler.MixedSchedule
 // The Convex environment (README "Convex environment", set with `npx convex env set`). Effect's default provider reads
 // `import.meta.env`, which the Convex runtime rejects, and Convex's `process.env` cannot be enumerated, so each run
 // reads exactly these names, as they are now.
-const CONVEX_ENV = ["AGENT_WEBHOOK_SECRET", "AGENT_WEBHOOK_URL", "CONVEX_SERVER_SECRET"] as const;
+const CONVEX_ENV = [
+  "AGENT_WEBHOOK_SECRET",
+  "AGENT_WEBHOOK_URL",
+  "APP_URL",
+  "CONVEX_SERVER_SECRET",
+  "SWIPE_FEED_URL",
+] as const;
 
 const servicesNow = () =>
   Context.add(
