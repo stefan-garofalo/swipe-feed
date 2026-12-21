@@ -1,0 +1,33 @@
+{
+  "lint": {
+    "exclude": [
+      "analytics/**",
+      "android/**",
+      "pieces/**",
+      "skills/**",
+      "convex/_generated/**"
+    ],
+    "scopes": [
+      "."
+    ]
+  },
+  "packs": [
+    "backend",
+    "debug",
+    "docs",
+    "frontend",
+    "misc",
+    "nextjs",
+    "planning",
+    "python",
+    "quality",
+    "react",
+    "requirements",
+    "research",
+    "security",
+    "subagents",
+    "typescript",
+    "verification"
+  ],
+  "requiredTools": []
+}
