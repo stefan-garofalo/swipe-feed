@@ -1,0 +1,49 @@
+{
+  "schema": "pass-report-v2",
+  "run_id": "20261222T152905Z-f2c131",
+  "ordinal": 1,
+  "mode": "delivery",
+  "base": "2076f195ba8c7422d10e3b93e6a041cdcfd58fbf",
+  "head": "84504771a04540b4df9fea007121ad511b5e07d1",
+  "reviewer": {
+    "subagent_tokens": 50000
+  },
+  "findings": [
+    {
+      "id": "f001",
+      "priority": "P1",
+      "kind": "contract",
+      "location": "convex/lib/feed.ts:494",
+      "failure_scenario": "Request R1 for item I is `awaiting_owner` (quote hand-off). An owner caller posts again via `POST /api/decide` / `feed.decide` with the same caption and a new idempotency key (phone UI hides the card, but the HTTP twin does not refuse). `repeatedPost` only treats `queued|claimed|posting|posted` as still going, so `awaiting_owner` is ignored; `decidePost` inserts R2 and `setDecision` retargets I to R2 while R1 stays `awaiting_owner`. Activity shows two waiting quote hand-offs for one piece; mark-posted or drop-quote on both can publish twice.",
+      "action": "Add `awaiting_owner` to `STILL_GOING` (and treat it like in-flight in `repeatedPost`) so a second approve returns the existing request instead of creating another.",
+      "return_route": "implementation"
+    },
+    {
+      "id": "f002",
+      "priority": "P2",
+      "kind": "contract",
+      "location": "convex/lib/agent.ts:420",
+      "failure_scenario": "Item I has decision/request status `awaiting_owner`. Agent `DELETE /api/agent/items/[id]` runs `deleteItem`: `IN_FLIGHT` excludes `awaiting_owner`, and `UNDELETABLE` lists `posted|posting|queued|scheduled|failed` only, so the delete is allowed. The item row is removed while the request remains `awaiting_owner` in the queue/Activity; mark-posted/drop-quote still run on an orphan request with no draft, and `piece_posted` / item quote cleanup no longer have an item.",
+      "action": "Refuse delete when decision or request status is `awaiting_owner` (add it to `UNDELETABLE` and/or treat it like in-flight), requiring cancel/undo first.",
+      "return_route": "implementation"
+    },
+    {
+      "id": "f003",
+      "priority": "P2",
+      "kind": "contract",
+      "location": "src/server/features/requests/routes.ts:37",
+      "failure_scenario": "`drop_quote` on the phone path schedules publish immediately (`owner.requestAction` → `handOffRetry`, and the remote write posts `/api/follow-up`). The documented server twin `POST /api/request` only calls `followUp` when `action === \"retry\"`, and `api.requests.action` has no hand-off. A `drop_quote` through HTTP therefore leaves the request `queued` with `runAt=now` until the next cron tick (up to ~5 minutes) instead of publishing like the phone twin.",
+      "action": "On `drop_quote` (and on `retry` only when not handed off), call the same publish follow-up as the owner mutation / phone remote write.",
+      "return_route": "implementation"
+    }
+  ],
+  "route": {
+    "primary": "implementation",
+    "secondary_debt": false
+  },
+  "coverage": {
+    "scope": "full",
+    "left_out": []
+  },
+  "state_assurance": "State Assurance skipped: tsprover not installed. Trigger matched status/queue/retry/ledger writes (e.g. convex/publisher.ts:378, convex/lib/requests.ts:251, convex/lib/requests.ts:272, convex/lib/requests.ts:329). Sweep Lead Ledger for quote-handoff: L1 unhandled states STILL_GOING vs awaiting_owner → closed as contract f001 (convex/lib/feed.ts:494); L2 unhandled states agent delete vs awaiting_owner → closed as contract f002 (convex/lib/agent.ts:420); L3 stuck-state suspect on dueIds → cleared (convex/publisher.ts:52 only reads status queued); L4 claim→handOff undo race → cleared (handOffQuote rechecks lockToken/LIVE at convex/publisher.ts:366). Model check of models/quote-handoff-approve.proof.ts failed: tsprover is not installed."
+}
