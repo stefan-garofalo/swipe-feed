@@ -1,5 +1,5 @@
-import { fullRewritePlan, keepAllPlan, planAsJson } from "@convex/lib/change-plan";
-import type { ChangePlan, PartPlan } from "@convex/lib/change-plan";
+import { fullRewritePlan, keepAllPlan, planAsJson } from "@convex/lib/changePlan";
+import type { ChangePlan, PartPlan } from "@convex/lib/changePlan";
 import { jsonOf, recordOf } from "@convex/lib/json";
 import type { Json } from "@convex/lib/json";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";

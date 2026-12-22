@@ -4,7 +4,7 @@ import { api } from "@convex/_generated/api";
 import type { Json } from "@convex/lib/json";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
-import { keepAllPlan, planAsJson } from "@convex/lib/change-plan";
+import { keepAllPlan, planAsJson } from "@convex/lib/changePlan";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cards, decide, detail, upsert } from "@/server/features/feed/operations";
 import { activity, claim, newBatch, report } from "@/server/features/requests/operations";
