@@ -307,6 +307,9 @@ describe("text rules", () => {
     expect(quoteUrl("https://twitter.com/someone/status/123/photo/1")).toBe(
       "https://x.com/someone/status/123",
     );
+    expect(quoteUrl("x.com/stefangarofalo/status/2135393022338855171")).toBe(
+      "https://x.com/stefangarofalo/status/2135393022338855171",
+    );
     expect(quoteUrl("https://evil.com/x.com/a/status/1")).toBeNull();
     expect(quoteTweetId(`${scriptScheme}:alert(1)`)).toBeNull();
   });

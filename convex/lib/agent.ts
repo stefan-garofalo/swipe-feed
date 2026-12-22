@@ -34,6 +34,7 @@ import {
   cancelRequest,
   IN_FLIGHT,
   isPostKind,
+  markPosted,
   OPEN_AGENT,
   payloadOf,
   QUEUE_STATUSES,
@@ -233,6 +234,8 @@ export const PatchBody = LooseStruct({
   scheduled_at: Loose,
   source: Loose,
   title: Loose,
+  tweetUrl: Loose,
+  tweet_url: Loose,
 });
 type PatchFields = typeof PatchBody.Type;
 
@@ -363,14 +366,35 @@ const passDecision = Effect.fn("Agent.passDecision")(function* ({
   }
 });
 
-const applyDecision = (bundle: Bundle, value: Json | undefined) => {
+/** Record a failed/waiting quote as posted with its X link (no API call, no push). */
+const postedDecision = Effect.fn("Agent.postedDecision")(function* (
+  bundle: Bundle,
+  tweetUrlRaw: Json | undefined,
+  cfg: Cfg,
+) {
+  const { request } = bundle;
+  if (request === null || request.kind !== "post") {
+    return yield* refuse("item has no post request to mark posted", 409);
+  }
+  return yield* markPosted(request, tweetUrlRaw, cfg.appUrl);
+});
+
+const applyDecision = (
+  bundle: Bundle,
+  value: Json | undefined,
+  tweetUrlRaw: Json | undefined,
+  cfg: Cfg,
+) => {
   if (value === null || value === "undo" || value === "draft") {
     return undoDecision(bundle);
   }
   if (value === "pass" || value === "skip") {
     return passDecision(bundle);
   }
-  return refuse("decision must be 'pass', 'undo', or null");
+  if (value === "posted") {
+    return postedDecision(bundle, tweetUrlRaw, cfg);
+  }
+  return refuse("decision must be 'pass', 'undo', 'posted', or null");
 };
 
 /** PATCH /api/agent/items/[id]: partial update of draft fields, quote, schedule, or decision. */
@@ -403,8 +427,11 @@ export const patchItem = Effect.fn("Agent.patchItem")(function* (
     }
     yield* reschedule(request, scheduleRaw);
   }
+  const tweetUrlRaw = body.tweetUrl === undefined ? body.tweet_url : body.tweetUrl;
   if (body.decision !== undefined) {
-    yield* applyDecision(bundle, body.decision);
+    yield* applyDecision(bundle, body.decision, tweetUrlRaw, cfg);
+  } else if (tweetUrlRaw !== undefined) {
+    return yield* refuse("tweetUrl requires decision: 'posted'");
   }
   if (!fields.touched && scheduleRaw === undefined && body.decision === undefined) {
     return yield* refuse("no fields to update");

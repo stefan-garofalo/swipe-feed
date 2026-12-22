@@ -5,13 +5,14 @@
 - Single posts with `quoteUrl` divert after claim to `awaiting_owner` (no X API, no media upload, no ledger).
 - Push: `/?handoff=<requestId>` → hand-off sheet (Web Share files+text when available; else `x.com/intent/post`).
 - Owner: mark posted (optional X URL) | drop quote → requeue auto | cancel.
-- Failed quote (403 era): `handoff` / `retry` → same waiting state.
+- Failed quote (403 era): stays `failed` after deploy (no auto hand-off/push). Owner/agent may `mark_posted` with required X status URL, or `handoff`/`retry` → `awaiting_owner`.
+- Agent: `PATCH /api/agent/items/<id>` `{ decision: "posted", tweetUrl }` (any `x.com/<owner>/status/<id>`).
 - Threads: never send `quote_tweet_id` (AD-2).
 - Caption counter: +24 for quote link.
 
 ## Validation
 
-- `npm run typecheck` / `lint` / `test` (284) / `build` green.
+- `npm run typecheck` / `lint` / `test` / `build` green.
 
 ## UI Evidence Links
 

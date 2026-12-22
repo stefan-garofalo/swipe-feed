@@ -200,7 +200,9 @@ const HandoffBody = ({
       </div>
       {markOpen ? (
         <Field data-invalid={!tweetOk}>
-          <FieldLabel htmlFor="handoff-tweet-url">Link to your post on X (optional)</FieldLabel>
+          <FieldLabel htmlFor="handoff-tweet-url">
+            Link to your post on X (optional; any x.com/…/status/…)
+          </FieldLabel>
           <Input
             autoCapitalize="none"
             autoComplete="off"

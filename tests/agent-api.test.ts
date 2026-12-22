@@ -202,6 +202,57 @@ describe("agent API", () => {
       expect(blocked.status).toBe(409);
     });
 
+    it("marks a failed quote as posted with tweetUrl (no hand-off)", async () => {
+      await run(
+        decide({
+          action: "post",
+          caption: "orthogonality",
+          id: "p1",
+          quoteUrl: "https://x.com/EffectTS_/status/1868000000000000001",
+          when: "now",
+        }),
+      );
+      await t.run(async (ctx) => {
+        const decision = await ctx.db
+          .query("decisions")
+          .withIndex("byItem", (q) => q.eq("itemId", "p1"))
+          .unique();
+        const requestId = decision?.requestId;
+        if (decision === null || requestId === undefined || requestId === null) {
+          throw new Error("missing decision");
+        }
+        const row = await ctx.db
+          .query("requests")
+          .withIndex("byId", (q) => q.eq("id", requestId))
+          .unique();
+        if (row === null) {
+          throw new Error("missing request");
+        }
+        await ctx.db.patch(row._id, {
+          result: "You can only reply to or quote posts where you are mentioned or are the author.",
+          status: "failed",
+        });
+        await ctx.db.patch(decision._id, { status: "failed" });
+      });
+      const missing = await refused(patchItem("p1", { decision: "posted" }));
+      expect(missing.status).toBe(400);
+      const r = await run(
+        patchItem("p1", {
+          decision: "posted",
+          tweetUrl: "x.com/stefangarofalo/status/2135393022338855171",
+        }),
+      );
+      expect(r.ok).toBeTruthy();
+      expect(r.item).toMatchObject({
+        decision: {
+          status: "posted",
+          tweetUrl: "https://x.com/stefangarofalo/status/2135393022338855171",
+        },
+        status: "posted",
+        tweetUrl: "https://x.com/stefangarofalo/status/2135393022338855171",
+      });
+    });
+
     it("the routes read filters from the query string and the id from the path", async () => {
       await run(decide({ action: "pass", id: "p2" }));
       const listed = await read(

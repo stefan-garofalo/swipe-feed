@@ -3,8 +3,9 @@
 import { textOf } from "./json";
 import type { Json } from "./json";
 
+/** Any owner's status URL: optional scheme, www/mobile, x.com or twitter.com. */
 const X_POST =
-  /^https:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(?<user>\w{1,15})\/status\/(?<id>\d{1,20})/u;
+  /^(?:https?:\/\/)?(?:www\.|mobile\.)?(?:x|twitter)\.com\/(?<user>\w{1,15})\/status\/(?<id>\d{1,20})/iu;
 
 /** A post link on X, trimmed to https://x.com/<user>/status/<id>; null for anything else. */
 export const quoteUrl = (value: Json | undefined): string | null => {

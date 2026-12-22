@@ -1,9 +1,9 @@
 // How X reads a post: links to other posts, the length X counts against the 280 limit, and the link to a posted tweet.
 // Pure functions; the character count itself lives in convex/lib/text.ts, shared with Convex and the phone.
 
-/** A post link on X, trimmed to https://x.com/<user>/status/<id>. */
+/** Any owner's status URL: optional scheme, www/mobile, x.com or twitter.com. */
 export const X_POST =
-  /^https:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/(?<user>\w{1,15})\/status\/(?<id>\d{1,20})/u;
+  /^(?:https?:\/\/)?(?:www\.|mobile\.)?(?:x|twitter)\.com\/(?<user>\w{1,15})\/status\/(?<id>\d{1,20})/iu;
 
 const postParts = (link: string | null | undefined) => X_POST.exec((link ?? "").trim())?.groups;
 

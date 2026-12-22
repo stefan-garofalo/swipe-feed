@@ -26,12 +26,12 @@ export const TOOLS = [
   },
   {
     description:
-      "Partially update an item: caption (≤280 X-chars), alts, quote/quoteUrl (X post link), title, numbers, source, scheduled_at (ISO), or decision (pass|undo|null).",
+      "Partially update an item: caption (≤280 X-chars), alts, quote/quoteUrl (X post link), title, numbers, source, scheduled_at (ISO), or decision (pass|undo|posted|null). decision=posted needs tweetUrl (any x.com/<owner>/status/<id>).",
     inputSchema: {
       properties: {
         alts: { items: { type: "string" }, type: "array" },
         caption: { type: "string" },
-        decision: { description: "'pass', 'undo', or null" },
+        decision: { description: "'pass', 'undo', 'posted', or null" },
         id: { type: "string" },
         numbers: { type: "string" },
         quote: { description: "X post URL string, quote object, or null to clear" },
@@ -40,6 +40,10 @@ export const TOOLS = [
         scheduled_at: { description: "ISO timestamp to reschedule a queued post", type: "string" },
         source: { type: "string" },
         title: { type: "string" },
+        tweetUrl: {
+          description: "X status URL when decision is 'posted' (required for failed quotes)",
+          type: "string",
+        },
       },
       required: ["id"],
       type: "object",

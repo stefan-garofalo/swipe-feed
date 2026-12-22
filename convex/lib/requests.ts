@@ -262,7 +262,6 @@ const handOffFailed = Effect.fn("Requests.handOffFailed")(function* (request: Re
   return { handedOff: true as const, ok: true as const };
 });
 
-
 export const retryRequest = Effect.fn("Requests.retry")(function* (request: Req) {
   if (request.status !== "failed") {
     return yield* refuse("only failed requests can be retried", 409);
@@ -297,30 +296,46 @@ export const retryRequest = Effect.fn("Requests.retry")(function* (request: Req)
   return { ok: true as const };
 });
 
+/** Validate mark-posted inputs; answers the canonical X link or null (awaiting_owner, no paste). */
+const postedLinkOf = Effect.fn("Requests.postedLinkOf")(function* (
+  request: Req,
+  tweetUrlRaw: Json | undefined,
+) {
+  if (request.kind !== "post") {
+    return yield* refuse("only posts can be marked posted", 409);
+  }
+  if (request.status !== "awaiting_owner" && request.status !== "failed") {
+    return yield* refuse("only waiting or failed posts can be marked posted", 409);
+  }
+  if (request.status === "failed" && !hasQuote(request)) {
+    return yield* refuse("only failed quote posts can be marked posted", 409);
+  }
+  const raw = textOf(tweetUrlRaw ?? "").trim();
+  if (request.status === "failed" && raw === "") {
+    return yield* refuse("paste the X link to mark a failed post as posted", 400);
+  }
+  if (raw === "") {
+    return null;
+  }
+  const link = quoteUrl(raw);
+  if (link === null) {
+    return yield* refuse("the X link must be a post link", 400);
+  }
+  return link;
+});
+
 /**
- * Owner marked the quote as posted in X (optional status URL). Never calls the X API.
+ * Owner (or agent) marked a quote as posted in X. Never calls the X API.
+ * `awaiting_owner`: optional status URL. `failed` (quote 403): status URL required.
  * Records an xPosts ledger row so the same caption is not auto-posted later.
+ * Does not emit `quote_ready` or send push — safe for already-posted failed rows (#29).
  */
-const markPosted = Effect.fn("Requests.markPosted")(function* (
+export const markPosted = Effect.fn("Requests.markPosted")(function* (
   request: Req,
   tweetUrlRaw: Json | undefined,
   appUrl: string,
 ) {
-  if (request.status !== "awaiting_owner" || request.kind !== "post") {
-    return yield* refuse("only waiting quote posts can be marked posted", 409);
-  }
-  const link =
-    tweetUrlRaw === undefined || tweetUrlRaw === null || textOf(tweetUrlRaw).trim() === ""
-      ? null
-      : quoteUrl(tweetUrlRaw);
-  if (
-    tweetUrlRaw !== undefined &&
-    tweetUrlRaw !== null &&
-    textOf(tweetUrlRaw).trim() !== "" &&
-    link === null
-  ) {
-    return yield* refuse("the X link must be a post link", 400);
-  }
+  const link = yield* postedLinkOf(request, tweetUrlRaw);
   const tweetId = link?.match(/\/status\/(?<id>\d{1,20})/u)?.groups?.id ?? `owner-${request.id}`;
   const caption = textOf(payloadOf(request).caption).trim();
   const hash = yield* captionHashOf(caption === "" ? request.id : caption);

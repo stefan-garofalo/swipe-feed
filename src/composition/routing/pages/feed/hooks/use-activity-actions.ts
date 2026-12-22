@@ -70,6 +70,14 @@ export const useActivityActions = (controls: FeedControls, { focus, skip }: Acti
       };
       void run();
     },
+    onMarkPosted: async (id, tweetUrl) => {
+      const done = replyOf(await writes.requestAction("mark_posted", id, tweetUrl)) !== null;
+      if (done) {
+        setSheet(NO_SHEET);
+        toast("Marked as posted");
+      }
+      return done;
+    },
     onOpenHandoff: (requestId) => {
       setSheet({ kind: "handoff", requestId });
     },

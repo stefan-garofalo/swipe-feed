@@ -36,3 +36,9 @@
 - **Q:** Webhook event for hand-off?
 - **A:** New event `quote_ready` (additive). Existing events unchanged. Payload includes `requestId`, `status: awaiting_owner`.
 - **Evidence:** Keep agent contract compatible; additive events are safe.
+
+## AD-quote-handoff-7 (in-bounds)
+
+- **Q:** Owner already posted #29 by hand — auto hand-off/notify after deploy? Mark failed quote-403 as posted?
+- **A:** No migrate/auto hand-off: failed quote rows stay `failed` until owner/agent acts. `mark_posted` accepts `failed` (quote) with required X status URL (any `x.com/<owner>/status/<id>`, scheme optional) in the app and via agent `PATCH …/items/<id>` `{ decision: "posted", tweetUrl }`. No `quote_ready`/push on mark_posted.
+- **Evidence:** User update 2026-12-22; URL https://x.com/stefangarofalo/status/2135393022338855171 for request `93e5d5bf-7537-498a-8f09-97d5fdd06837`.
