@@ -1,7 +1,7 @@
 "use client";
 // Quote-post hand-off: media, caption, quote preview, share to X, mark posted, drop quote, or cancel.
 import { ExternalLinkIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { quoteUrl } from "@convex/lib/text";
 import type { Detail, DetailItem } from "@/entities/feed";
@@ -18,6 +18,13 @@ import { Button } from "@/ui/button";
 import { Field, FieldError, FieldGroup, FieldLabel } from "@/ui/field";
 import { Input } from "@/ui/input";
 import { Spinner } from "@/ui/spinner";
+import {
+  intentPostHref,
+  loadShareFile,
+  needsShareImage,
+  sharePrepared,
+  shareTextOf,
+} from "./share";
 
 export interface HandoffSheetProps {
   readonly detail: Detail | "error" | null;
@@ -70,41 +77,63 @@ const copyLabel = async (label: string, value: string) => {
   }
 };
 
-const mediaFileOf = async (item: DetailItem): Promise<File | null> => {
-  const media = detailMedia(item);
-  if (media === null || item.kind === "video") {
-    return null;
-  }
-  const response = await fetch(media);
-  if (!response.ok) {
-    return null;
-  }
-  const blob = await response.blob();
-  const type = blob.type === "" ? "image/jpeg" : blob.type;
-  const ext = type.split("/")[1] ?? "jpg";
-  return new File([blob], `swipe-feed.${ext}`, { type });
+type ImagePrep =
+  | { readonly status: "failed" }
+  | { readonly file: File; readonly href: string; readonly status: "ready" }
+  | { readonly status: "idle" }
+  | { readonly status: "loading" };
+
+const useShareImage = (item: DetailItem | null): ImagePrep => {
+  const [prep, setPrep] = useState<ImagePrep>(() =>
+    needsShareImage(item) ? { status: "loading" } : { status: "idle" },
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    let href: string | null = null;
+    if (needsShareImage(item) && item !== null) {
+      const load = async () => {
+        const file = await loadShareFile(item);
+        if (cancelled) {
+          return;
+        }
+        if (file === null) {
+          setPrep({ status: "failed" });
+          return;
+        }
+        href = URL.createObjectURL(file);
+        setPrep({ file, href, status: "ready" });
+      };
+      void load();
+    }
+    return () => {
+      cancelled = true;
+      if (href !== null) {
+        URL.revokeObjectURL(href);
+      }
+    };
+  }, [item]);
+
+  return prep;
 };
 
-const shareToX = async (caption: string, quoteLink: string, item: DetailItem | null) => {
-  const text = quoteLink === "" ? caption : `${caption}\n${quoteLink}`;
-  const file = item === null ? null : await mediaFileOf(item);
-  if (file !== null && navigator.canShare?.({ files: [file] }) && navigator.share !== undefined) {
-    try {
-      await navigator.share({ files: [file], text });
-      return;
-    } catch {
-      // User canceled the share sheet, or the OS refused files — fall through to the intent URL.
-    }
+const shareLabel = (prep: ImagePrep): string => {
+  if (prep.status === "loading") {
+    return "Preparing image…";
   }
-  const params = new URLSearchParams();
-  if (caption !== "") {
-    params.set("text", caption);
+  if (prep.status === "failed") {
+    return "Image not ready";
   }
-  if (quoteLink !== "") {
-    params.set("url", quoteLink);
+  return "Post in X";
+};
+
+/** After share settles. Abort and success do nothing; other outcomes point at the intent link. */
+const reportShare = async (pending: Promise<"aborted" | "failed" | "shared" | "unavailable">) => {
+  const outcome = await pending;
+  if (outcome === "shared" || outcome === "aborted") {
+    return;
   }
-  const href = `https://x.com/intent/post?${params.toString()}`;
-  window.open(href, "_blank", "noopener,noreferrer");
+  toast("Share did not finish. Open the composer link, or save the image.");
 };
 
 const HandoffBody = ({
@@ -126,13 +155,25 @@ const HandoffBody = ({
 }) => {
   const [tweetInput, setTweetInput] = useState("");
   const [markOpen, setMarkOpen] = useState(false);
-  const [busy, setBusy] = useState<"drop" | "mark" | "share" | null>(null);
+  const [busy, setBusy] = useState<"drop" | "mark" | null>(null);
+  const prep = useShareImage(item);
   const tweetTrim = tweetInput.trim();
   const tweetOk = tweetTrim === "" || quoteUrl(tweetTrim) !== null;
-  const share = async () => {
-    setBusy("share");
-    await shareToX(caption, quoteLink, item);
-    setBusy(null);
+  const intentHref = intentPostHref(caption, quoteLink);
+  const imagePending = prep.status === "loading" || prep.status === "failed";
+  const shareFile = prep.status === "ready" ? prep.file : null;
+
+  const onShareTap = () => {
+    if (imagePending) {
+      return;
+    }
+    // sharePrepared calls navigator.share before its first await.
+    void reportShare(
+      sharePrepared(navigator, {
+        file: shareFile,
+        text: shareTextOf(caption, quoteLink),
+      }),
+    );
   };
 
   return (
@@ -166,15 +207,31 @@ const HandoffBody = ({
         <Button
           className="h-12"
           data-testid="handoff-share"
-          disabled={busy !== null}
-          onClick={() => {
-            void share();
-          }}
+          disabled={busy !== null || imagePending}
+          onClick={onShareTap}
           size="lg"
         >
-          {busy === "share" && <Spinner data-icon="inline-start" />}
-          Post in X
+          {prep.status === "loading" && <Spinner data-icon="inline-start" />}
+          {shareLabel(prep)}
         </Button>
+        <Button asChild className="h-11" variant="secondary">
+          <a
+            data-testid="handoff-intent"
+            href={intentHref}
+            rel="noopener noreferrer"
+            target="_blank"
+          >
+            Open composer in X
+            <ExternalLinkIcon data-icon="inline-end" />
+          </a>
+        </Button>
+        {prep.status === "ready" && (
+          <Button asChild className="h-11" variant="outline">
+            <a data-testid="handoff-save-image" download={prep.file.name} href={prep.href}>
+              Save image
+            </a>
+          </Button>
+        )}
         <div className="flex flex-wrap gap-2">
           <Button
             disabled={caption === ""}
@@ -312,6 +369,7 @@ export const HandoffSheet = ({
         <HandoffBody
           caption={ready.caption}
           item={ready.item}
+          key={ready.requestId}
           onCancel={onCancel}
           onDropQuote={onDropQuote}
           onMarkPosted={onMarkPosted}
