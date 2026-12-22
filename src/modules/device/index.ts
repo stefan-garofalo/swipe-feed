@@ -4,4 +4,6 @@ export { useMediaQuery, useReducedMotion, useStandalone, useWide } from "./media
 export { newKey, readPreference, writePreference } from "./storage";
 export { playVideo } from "./video";
 export { useFullScreenGuard } from "./full-screen";
+export { keyboardFrameOf, keyboardInsetOf, useKeyboardFrame } from "./keyboard-inset";
+export type { KeyboardFrame } from "./keyboard-inset";
 export { copyText } from "./clipboard";

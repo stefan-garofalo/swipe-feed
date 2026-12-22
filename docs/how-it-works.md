@@ -153,7 +153,7 @@ The phone is React with shadcn/ui components (`components.json`, style `radix-no
 | `src/composition/`  | The live Convex provider, the owner gate, the root shell, and the feed and login pages that wire the features together                                                    |
 | `src/features/`     | `deck` (card stack, swipes, desktop grid at 900 px and wider, arrow keys), `post`, `compose`, `skipped`, `activity`, `details`, `threads`, `account`, `health`, `sign-in` |
 | `src/entities/`     | `feed`, `account`, `session`, `settings`, `media`: the decoded models, their views, and the `remote/` data sources (live queries, owner mutations, the few HTTP calls)    |
-| `src/modules/`      | Device helpers (haptics, media queries, the iOS home-screen full-screen guard), gestures and springs, image shrinking, the overlay panel, time formats                    |
+| `src/modules/`      | Device helpers (haptics, media queries, the iOS home-screen full-screen guard, keyboard inset from `visualViewport`), gestures and springs, image shrinking, the overlay panel, time formats |
 | `src/integrations/` | `convex`: the live session (token pair, renewal) and the query and mutation wrappers; `effect`: the browser runtime and the JSON HTTP client                              |
 | `src/ui/`           | The shadcn/ui components, kept in their upstream shape                                                                                                                    |
 
