@@ -417,7 +417,14 @@ export const patchItem = Effect.fn("Agent.patchItem")(function* (
   };
 });
 
-const UNDELETABLE = new Set(["posted", "posting", "queued", "scheduled", "failed"]);
+const UNDELETABLE = new Set([
+  "awaiting_owner",
+  "failed",
+  "posted",
+  "posting",
+  "queued",
+  "scheduled",
+]);
 
 /** DELETE /api/agent/items/[id]: remove a draft (or skipped) item; refuses posted and in-flight posts. */
 export const deleteItem = Effect.fn("Agent.deleteItem")(function* (id: string) {
@@ -428,7 +435,10 @@ export const deleteItem = Effect.fn("Agent.deleteItem")(function* (id: string) {
   const { decision, request } = bundle;
   const status = decision?.status;
   if (filled(status) && status !== "pass" && status !== "edit") {
-    if (request !== null && IN_FLIGHT.includes(request.status)) {
+    if (
+      request !== null &&
+      (IN_FLIGHT.includes(request.status) || request.status === "awaiting_owner")
+    ) {
       return yield* refuse("cancel the queued post first (or set decision to undo)", 409);
     }
     if (UNDELETABLE.has(status)) {

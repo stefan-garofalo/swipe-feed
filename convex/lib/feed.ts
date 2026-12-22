@@ -491,7 +491,7 @@ const duplicateReply = (request: Req) => ({
   when: request.scheduleMode ?? null,
 });
 
-const STILL_GOING = new Set(["queued", "claimed", "posting", "posted"]);
+const STILL_GOING = new Set(["awaiting_owner", "queued", "claimed", "posting", "posted"]);
 
 /**
  * The request an approval repeats, if any: the phone retries a POST after a network drop (same idempotency key), or

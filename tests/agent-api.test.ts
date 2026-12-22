@@ -169,6 +169,39 @@ describe("agent API", () => {
       expect(gone.status).toBe(404);
     });
 
+    it("refuses delete while a quote post awaits the owner", async () => {
+      await run(
+        decide({
+          action: "post",
+          caption: "quote me",
+          id: "p1",
+          quoteUrl: "https://x.com/EffectTS_/status/1868000000000000001",
+          when: "now",
+        }),
+      );
+      await t.run(async (ctx) => {
+        const decision = await ctx.db
+          .query("decisions")
+          .withIndex("byItem", (q) => q.eq("itemId", "p1"))
+          .unique();
+        const requestId = decision?.requestId;
+        if (decision === null || requestId === undefined || requestId === null) {
+          throw new Error("missing decision");
+        }
+        const row = await ctx.db
+          .query("requests")
+          .withIndex("byId", (q) => q.eq("id", requestId))
+          .unique();
+        if (row === null) {
+          throw new Error("missing request");
+        }
+        await ctx.db.patch(row._id, { status: "awaiting_owner" });
+        await ctx.db.patch(decision._id, { status: "awaiting_owner" });
+      });
+      const blocked = await refused(deleteItem("p1"));
+      expect(blocked.status).toBe(409);
+    });
+
     it("the routes read filters from the query string and the id from the path", async () => {
       await run(decide({ action: "pass", id: "p2" }));
       const listed = await read(

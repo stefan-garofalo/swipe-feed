@@ -128,9 +128,9 @@ export const useFeedWrites = (): FeedWrites => {
           requestAction(
             scheduleAt === undefined ? { action, id, token } : { action, id, scheduleAt, token },
           ),
-        // Retry runs right away instead of waiting for the next cron tick.
+        // Drop-quote and a real retry publish right away; a quote hand-off does not.
         (reply) =>
-          action === "retry" || action === "drop_quote"
+          action === "drop_quote" || (action === "retry" && !reply.handedOff)
             ? { publish: true, requestId: id, runAt: null }
             : followUpOf(reply),
       );

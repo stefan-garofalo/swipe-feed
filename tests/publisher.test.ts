@@ -305,6 +305,29 @@ describe("publisher", () => {
       expect(x.posts).toHaveLength(0);
     });
 
+    it("a second approve while awaiting_owner reuses the hand-off request", async () => {
+      const quoteUrl = "https://x.com/EffectTS_/status/1868000000000000001";
+      const first = await post("p1", { quoteUrl });
+      due();
+      await publish();
+      const rid = requestIdOf(first);
+      await expect(req(rid)).resolves.toMatchObject({ status: "awaiting_owner" });
+      const again = await post("p1", {
+        caption: "Caption for p1",
+        key: "zzzzzzzz-9999",
+        quoteUrl,
+      });
+      expect(requestIdOf(again)).toBe(rid);
+      const posts = await t.run(
+        async (ctx) =>
+          await ctx.db
+            .query("requests")
+            .withIndex("byItem", (q) => q.eq("itemId", "p1"))
+            .collect(),
+      );
+      expect(posts.filter((row) => row.kind === "post")).toHaveLength(1);
+    });
+
     it("two overlapping cron runs send it once", async () => {
       await post("p1");
       due();
