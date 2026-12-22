@@ -381,6 +381,50 @@ const phoneDrawerDismiss = async (page: Page, cdp: CDPSession) => {
   );
 };
 
+/** iOS keeps the layout viewport tall and shrinks only visualViewport; lift the reject bar into that band. */
+const simulateKeyboard = async (page: Page, inset: number) => {
+  await page.evaluate((keyboard) => {
+    const visual = window.visualViewport;
+    if (visual === null) {
+      return;
+    }
+    const height = Math.max(0, window.innerHeight - keyboard);
+    Object.defineProperty(visual, "height", { configurable: true, get: () => height });
+    Object.defineProperty(visual, "offsetTop", { configurable: true, get: () => 0 });
+    visual.dispatchEvent(new Event("resize"));
+  }, inset);
+};
+
+const rejectBarInVisualViewport = (page: Page) =>
+  page.evaluate(() => {
+    const visual = window.visualViewport;
+    const bar = document.querySelector<HTMLElement>("[data-testid=reject-bar]");
+    const save = document.querySelector("[data-testid=reject-bar-save]");
+    const notNow = [...(bar?.querySelectorAll("button") ?? [])].find((node) =>
+      /Not now/u.test(node.textContent ?? ""),
+    );
+    if (visual === null || bar === null || save === null || notNow === undefined) {
+      return { ok: false, reason: "missing nodes" };
+    }
+    const visibleTop = visual.offsetTop;
+    const visibleBottom = visual.offsetTop + visual.height;
+    const barBox = bar.getBoundingClientRect();
+    const saveBox = save.getBoundingClientRect();
+    const notNowBox = notNow.getBoundingClientRect();
+    // 2px fudge for subpixel / ring; actions must be tappable above the keyboard.
+    const within = (rect: DOMRect) =>
+      rect.top >= visibleTop - 2 && rect.bottom <= visibleBottom + 2;
+    return {
+      barBottom: barBox.bottom,
+      barTop: barBox.top,
+      inset: Math.round(window.innerHeight - visual.height - visual.offsetTop),
+      maxHeight: bar.style.maxHeight,
+      ok: within(saveBox) && within(notNowBox) && barBox.bottom <= visibleBottom + 2,
+      saveBottom: saveBox.bottom,
+      visibleBottom,
+    };
+  });
+
 const phoneSkipAndReason = async (page: Page, cdp: CDPSession) => {
   const skippedId = await frontId(page);
   await touchDrag(cdp, front(page), -260, 0, 0.8);
@@ -388,8 +432,45 @@ const phoneSkipAndReason = async (page: Page, cdp: CDPSession) => {
   report(await appears(page.getByTestId("reject-bar")), "the reason bar asks why");
   await shot(page, "phone-reject-bar");
   await page.getByTestId("reject-bar-input").fill("The hook is too abstract");
+  // ~280px keyboard on a short phone: layout viewport stays tall (iOS), visual viewport shrinks.
+  await simulateKeyboard(page, 280);
+  report(
+    await succeeds(
+      page.waitForFunction(
+        () => {
+          const bar = document.querySelector<HTMLElement>("[data-testid=reject-bar]");
+          return bar !== null && bar.style.bottom === "288px";
+        },
+        undefined,
+        { timeout: 3000 },
+      ),
+    ),
+    "reject bar lifts by the simulated keyboard inset",
+  );
+  await page.waitForTimeout(100);
+  const withKeyboard = await rejectBarInVisualViewport(page);
+  report(
+    withKeyboard.ok,
+    `reject bar (Save + Not now) stays above a simulated keyboard (${JSON.stringify(withKeyboard)})`,
+  );
+  // Paint the covered band so the shot shows what the keyboard would hide (visualViewport itself does not draw).
+  await page.evaluate((inset) => {
+    const veil = document.createElement("div");
+    veil.dataset.testid = "keyboard-veil";
+    veil.style.cssText = `position:fixed;left:0;right:0;bottom:0;height:${inset}px;background:#0a0a0a;z-index:30;pointer-events:none`;
+    document.body.append(veil);
+  }, 280);
+  await shot(page, "phone-reject-bar-keyboard");
+  await page.evaluate(() => document.querySelector("[data-testid=keyboard-veil]")?.remove());
   await page.getByTestId("reject-bar-save").click();
   report(await appears(toast(page, /Reason saved/u)), "the reason is saved");
+  // Keyboard closed: no leftover gap under the shell.
+  await simulateKeyboard(page, 0);
+  const frame = await frameOf(page);
+  report(
+    near(frame.appHeight, frame.innerHeight),
+    `after the keyboard closes the shell still fills the viewport (${frame.appHeight} / ${frame.innerHeight})`,
+  );
   await page.getByTestId("open-skipped").click();
   const row = page.getByTestId("skipped-row").first();
   report(await appears(row), "Skipped lists the card");
@@ -653,7 +734,13 @@ const phonePostNow = async (page: Page) => {
   await page.getByTestId("open-activity").click();
   const spacing = page.getByTestId("spacing-value");
   const before = (await spacing.textContent()) ?? "";
-  await page.getByTestId("spacing-more").click();
+  const more = page.getByTestId("spacing-more");
+  // A prior run may already sit at the max gap; step down once so More is enabled.
+  if (!(await more.isEnabled())) {
+    await page.getByTestId("spacing-less").click();
+    await appears(toast(page, /Scheduled posts keep/u));
+  }
+  await more.click();
   report(
     await appears(toast(page, /Scheduled posts keep/u)),
     `the spacing stepper saves (was ${before})`,
@@ -694,6 +781,54 @@ const phoneThread = async (page: Page) => {
     await appears(toast(page, /^Posting 3 posts in/u)),
     "posting the thread shows its countdown",
   );
+};
+
+/** 375×667 (iPhone SE-sized): only the reject-bar + keyboard path. */
+const phoneRejectBarSmall = async (browser: Browser) => {
+  const { context, page } = await signedIn(
+    browser,
+    { ...devices["iPhone SE"], viewport: { height: 667, width: 375 } },
+    false,
+  );
+  await page.getByTestId("action-skip").click();
+  report(await appears(page.getByTestId("reject-bar")), "375×667: the reason bar asks why");
+  await page
+    .getByTestId("reject-bar-input")
+    .fill("line one\nline two\nline three\ni dont get why this topic is important");
+  await simulateKeyboard(page, 280);
+  report(
+    await succeeds(
+      page.waitForFunction(
+        () => {
+          const bar = document.querySelector<HTMLElement>("[data-testid=reject-bar]");
+          return bar !== null && bar.style.bottom === "288px";
+        },
+        undefined,
+        { timeout: 3000 },
+      ),
+    ),
+    "375×667: reject bar lifts by the simulated keyboard inset",
+  );
+  await page.waitForTimeout(100);
+  const withKeyboard = await rejectBarInVisualViewport(page);
+  report(
+    withKeyboard.ok,
+    `375×667: Save + Not now stay above the keyboard (${JSON.stringify(withKeyboard)})`,
+  );
+  await page.evaluate((inset) => {
+    const veil = document.createElement("div");
+    veil.dataset.testid = "keyboard-veil";
+    veil.style.cssText = `position:fixed;left:0;right:0;bottom:0;height:${inset}px;background:#0a0a0a;z-index:30;pointer-events:none`;
+    document.body.append(veil);
+  }, 280);
+  await shot(page, "phone-reject-bar-keyboard-375");
+  await page.evaluate(() => document.querySelector("[data-testid=keyboard-veil]")?.remove());
+  await page.getByTestId("reject-bar-save").click();
+  report(
+    await appears(toast(page, /Reason saved/u)),
+    "375×667: the reason is saved on the first tap",
+  );
+  await context.close();
 };
 
 const phone = async (browser: Browser) => {
@@ -800,6 +935,7 @@ report(seed.added === DRAFTS.length, `the agent seeded ${DRAFTS.length} drafts`)
 const browser = await chromium.launch(
   process.env.CHROMIUM === undefined ? {} : { executablePath: process.env.CHROMIUM },
 );
+await phoneRejectBarSmall(browser);
 await phone(browser);
 await desktop(browser);
 await browser.close();
