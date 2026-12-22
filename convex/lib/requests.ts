@@ -38,7 +38,7 @@ import {
   textOf,
 } from "./json";
 import type { Json, JsonObject } from "./json";
-import { pendingCardOf } from "./changePlan";
+import { pendingCardOf } from "./changeplan";
 import { pickedTime } from "./schedule/when";
 import type { WhenMode } from "./schedule/when";
 

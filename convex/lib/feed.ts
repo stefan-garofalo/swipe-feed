@@ -48,8 +48,8 @@ import {
   planRequiredOf,
   revisionSummaryOf,
   storeAcceptedPlan,
-} from "./changePlan";
-import type { Proposed, RevisionSummary } from "./changePlan";
+} from "./changeplan";
+import type { Proposed, RevisionSummary } from "./changeplan";
 import { cleanReason, clearRejection, upsertReason } from "./rejections";
 import {
   cancelRequest,
