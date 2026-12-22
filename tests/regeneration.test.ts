@@ -4,6 +4,7 @@ import { api } from "@convex/_generated/api";
 import type { Json } from "@convex/lib/json";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
+import { keepAllPlan, planAsJson } from "@convex/lib/changeplan";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cards, decide, detail, upsert } from "@/server/features/feed/operations";
 import { activity, claim, newBatch, report } from "@/server/features/requests/operations";
@@ -146,7 +147,21 @@ describe("regeneration", () => {
       const requestId = await sendBack();
       await run(claim(requestId));
       clock.advance(60_000);
-      const synced = await run(upsert([piece(1)]));
+      const baseline = {
+        alts: [],
+        aspect: null,
+        caption: "Caption 1",
+        kind: "still",
+        media: "m/p1.png",
+        numbers: "",
+        quote: null,
+        source: "",
+        thumb: null,
+        title: "Piece 1",
+      };
+      const synced = await run(
+        upsert([piece(1, { changePlan: planAsJson(keepAllPlan(baseline)) })]),
+      );
       expect(synced.landed).toBe(1);
       await expect(firstId()).resolves.toBe("p1");
       await expect(card("p1")).resolves.toMatchObject({ edited: true });
@@ -155,7 +170,29 @@ describe("regeneration", () => {
     it("when the agent republishes a new version", async () => {
       await sendBack();
       clock.advance(60_000);
-      await run(upsert([piece(1, { caption: "New take", media: "m/p1b.png", version: 2 })]));
+      const keep = { action: "keep" as const, reason: "unmentioned" };
+      const rewrite = { action: "rewrite" as const, reason: "new take" };
+      await run(
+        upsert([
+          piece(1, {
+            caption: "New take",
+            changePlan: {
+              alts: [],
+              aspect: keep,
+              caption: rewrite,
+              image: rewrite,
+              kind: keep,
+              numbers: keep,
+              quote: keep,
+              source: keep,
+              thumb: keep,
+              title: keep,
+            },
+            media: "m/p1b.png",
+            version: 2,
+          }),
+        ]),
+      );
       await expect(firstId()).resolves.toBe("p1");
       await expect(card("p1")).resolves.toMatchObject({
         caption: "New take",
@@ -167,7 +204,22 @@ describe("regeneration", () => {
 
     it("but an unchanged publish --all before anyone picked it up keeps the request open", async () => {
       await sendBack();
-      const synced = await run(upsert([piece(1), piece(2)]));
+      const baseline = {
+        alts: [],
+        aspect: null,
+        caption: "Caption 1",
+        kind: "still",
+        media: "m/p1.png",
+        numbers: "",
+        quote: null,
+        source: "",
+        thumb: null,
+        title: "Piece 1",
+      };
+      // Valid keep-all plan: allowed, but same bytes while still queued do not land the revision.
+      const synced = await run(
+        upsert([piece(1, { changePlan: planAsJson(keepAllPlan(baseline)) }), piece(2)]),
+      );
       expect(synced.landed).toBe(0);
       const open = await card("p1");
       expect(open?.regen?.status).toBe("queued");

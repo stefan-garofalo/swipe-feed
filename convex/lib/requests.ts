@@ -38,6 +38,7 @@ import {
   textOf,
 } from "./json";
 import type { Json, JsonObject } from "./json";
+import { pendingCardOf } from "./changeplan";
 import { pickedTime } from "./schedule/when";
 import type { WhenMode } from "./schedule/when";
 
@@ -282,10 +283,18 @@ export const requestAction = Effect.fn("Requests.action")(function* (
  * A regenerated card is back: the agent republished it, or marked its edit request done. In one mutation the edit
  * decision goes, the card is tagged Updated and moves to the top of the swipe queue, and every open edit request for
  * it is closed. Answers false when the item has nothing waiting on a revision.
+ * Pass `revision` when a change plan was enforced on publish (phone Updated summary).
  */
+export interface RevisionFields {
+  readonly changed: readonly string[];
+  readonly changedAlts: readonly number[];
+  readonly kept: readonly string[];
+}
+
 export const landRevision = Effect.fn("Requests.landRevision")(function* (
   itemId: string,
   result: string,
+  revision?: RevisionFields | null,
 ) {
   const item = yield* itemDoc(itemId);
   if (item === null) {
@@ -309,15 +318,43 @@ export const landRevision = Effect.fn("Requests.landRevision")(function* (
   if (decision?.status === "edit") {
     yield* deleteDecision(decision);
   }
-  yield* write((ctx) =>
-    ctx.db.patch(item._id, {
-      decided: false,
-      deferredAt: null,
-      edited: true,
-      restoredAt: at,
-      updatedAt: at,
-    }),
-  );
+  if (revision === undefined) {
+    yield* write((ctx) =>
+      ctx.db.patch(item._id, {
+        decided: false,
+        deferredAt: null,
+        edited: true,
+        restoredAt: at,
+        updatedAt: at,
+      }),
+    );
+  } else if (revision === null) {
+    yield* write((ctx) =>
+      ctx.db.patch(item._id, {
+        decided: false,
+        deferredAt: null,
+        edited: true,
+        restoredAt: at,
+        revision: null,
+        updatedAt: at,
+      }),
+    );
+  } else {
+    yield* write((ctx) =>
+      ctx.db.patch(item._id, {
+        decided: false,
+        deferredAt: null,
+        edited: true,
+        restoredAt: at,
+        revision: {
+          changed: [...revision.changed],
+          changedAlts: [...revision.changedAlts],
+          kept: [...revision.kept],
+        },
+        updatedAt: at,
+      }),
+    );
+  }
   return true;
 });
 
@@ -466,8 +503,11 @@ export const agentPending = Effect.fn("Requests.agentPending")(function* (appUrl
     requests: rows.map((row) => {
       const item = filled(row.itemId) ? items.get(row.itemId) : undefined;
       const payload = payloadOf(row);
+      const note = textOf(payload.text);
       return {
         attempts: row.attempts,
+        // What the agent needs to write a change plan: note + numbered captions + other parts.
+        card: pendingCardOf(item, note),
         claimedAt: iso(row.claimedAt),
         createdAt: iso(row.createdAt),
         id: row.id,
@@ -477,6 +517,7 @@ export const agentPending = Effect.fn("Requests.agentPending")(function* (appUrl
         media: item?.media ?? null,
         num: item?.num ?? null,
         payload,
+        planRequired: payload.planRequired === true,
         result: row.result ?? null,
         runAt: iso(row.runAt),
         status: row.status,

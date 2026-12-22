@@ -151,6 +151,7 @@ export const mediaCommitRoute = agentRoute((request: Request) =>
     const contentType = stored.contentType === "" ? "application/octet-stream" : stored.contentType;
     yield* backend.mutation(api.media.commit, {
       contentType,
+      etag: stored.etag === "" ? null : stored.etag,
       key,
       size: stored.size,
       url: stored.url,

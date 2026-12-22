@@ -40,6 +40,16 @@ import {
   textsOf,
 } from "./json";
 import type { Json, JsonObject } from "./json";
+import {
+  baselineOf,
+  decodeBaseline,
+  decodeChangePlan,
+  enforceChangePlan,
+  planRequiredOf,
+  revisionSummaryOf,
+  storeAcceptedPlan,
+} from "./changeplan";
+import type { Proposed, RevisionSummary } from "./changeplan";
 import { cleanReason, clearRejection, upsertReason } from "./rejections";
 import {
   cancelRequest,
@@ -421,8 +431,37 @@ const decideEdit = Effect.fn("Feed.decideEdit")(function* (
     return yield* refuse("describe the edit");
   }
   yield* supersedeEdits(item.id, "replaced by a newer edit request");
-  const base = { piece: item.num ?? null, text: note, title: item.title };
-  const payload: JsonObject = images.length > 0 ? { ...base, images } : base;
+  const snap = baselineOf(item);
+  const baseline: JsonObject = {
+    alts: [...snap.alts],
+    aspect: snap.aspect,
+    caption: snap.caption,
+    kind: snap.kind,
+    media: snap.media,
+    numbers: snap.numbers,
+    quote: snap.quote,
+    source: snap.source,
+    thumb: snap.thumb,
+    title: snap.title,
+  };
+  const payload: JsonObject =
+    images.length > 0
+      ? {
+          baseline,
+          images: [...images],
+          piece: item.num ?? null,
+          // New edit requests require a change plan on the next agent publish (legacy open ones lack this flag).
+          planRequired: true,
+          text: note,
+          title: item.title,
+        }
+      : {
+          baseline,
+          piece: item.num ?? null,
+          planRequired: true,
+          text: note,
+          title: item.title,
+        };
   const requestId = yield* newRequest({ itemId: item.id, kind: "edit", payload });
   yield* setDecision(item, { note, requestId, status: "edit" });
   yield* emit(
@@ -582,7 +621,10 @@ export const emitThread = Effect.fn("Feed.emitThread")(function* (
 const ID = /^[\w.-]{1,120}$/u;
 const KEY = /^[\w./-]{1,300}$/u;
 
-type CleanRow = Omit<Item, "_creationTime" | "_id" | "decided" | "edited" | "id" | "quote">;
+type CleanRow = Omit<
+  Item,
+  "_creationTime" | "_id" | "decided" | "edited" | "id" | "quote" | "revision"
+>;
 
 /** The first of media/thumb that is set but not a safe stored-object key, if any. */
 const badKeyField = (raw: JsonObject) =>
@@ -720,10 +762,60 @@ interface Handled {
   readonly tweetUrl: string | null;
 }
 
+/** Open edit request for this item, if any. */
+const openEditRequest = Effect.fn("Feed.openEditRequest")(function* (itemId: string) {
+  const requests = yield* requestsForItem(itemId);
+  return (
+    requests.find((request) => request.kind === "edit" && OPEN_AGENT.includes(request.status)) ??
+    null
+  );
+});
+
+/**
+ * While a planRequired edit is open, every publish must carry a valid change plan that matches the baseline.
+ * Returns the revision summary to stamp on the card when the revision lands; null when no plan was required.
+ */
+const requireChangePlan = Effect.fn("Feed.requireChangePlan")(function* (
+  have: Item,
+  raw: JsonObject,
+  row: CleanRow,
+) {
+  const request = yield* openEditRequest(have.id);
+  if (request === null) {
+    return null;
+  }
+  const payload = payloadOf(request);
+  if (!planRequiredOf(payload)) {
+    return null;
+  }
+  const decoded = decodeChangePlan(raw.changePlan);
+  if (Predicate.isString(decoded)) {
+    return yield* refuse(decoded);
+  }
+  const baseline = decodeBaseline(payload.baseline) ?? baselineOf(have);
+  const proposedQuote = raw.quote === undefined ? (have.quote ?? null) : cleanQuote(raw.quote);
+  const proposed: Proposed = {
+    alts: row.alts,
+    aspect: row.aspect ?? null,
+    caption: row.caption,
+    kind: row.kind,
+    media: row.media ?? null,
+    numbers: row.numbers,
+    quote: proposedQuote,
+    source: row.source,
+    thumb: row.thumb ?? null,
+    title: row.title,
+  };
+  const checked = yield* enforceChangePlan(decoded, baseline, proposed);
+  yield* storeAcceptedPlan(request, decoded);
+  return revisionSummaryOf(decoded, baseline, proposed, checked.imageChanged, checked.thumbChanged);
+});
+
 const updateExisting = Effect.fn("Feed.updateExisting")(function* (
   have: Item,
   row: CleanRow,
   handled: Handled | null,
+  revision: RevisionSummary | null,
 ) {
   const decision = yield* decisionDoc(have.id);
   const awaitingRevision = yield* awaitsRevision(have.id, decision);
@@ -734,7 +826,7 @@ const updateExisting = Effect.fn("Feed.updateExisting")(function* (
     yield* write((ctx) => ctx.db.patch(have._id, { ...row, updatedAt: at }));
   }
   if (landed) {
-    yield* landRevision(have.id, "new version synced");
+    yield* landRevision(have.id, "new version synced", revision);
   } else if (
     !changed &&
     handled !== null &&
@@ -771,9 +863,12 @@ const upsertOne = Effect.fn("Feed.upsertOne")(function* ({ raw, row }: Cleaned) 
   const id = textOf(raw.id);
   const handled = handledOf(raw);
   const have = yield* itemDoc(id);
-  const counts = yield* have === null
-    ? insertNew(id, row, handled)
-    : updateExisting(have, row, handled);
+  if (have === null) {
+    return yield* insertNew(id, row, handled);
+  }
+  // Open regenerations that require a plan refuse here before any write.
+  const revision = yield* requireChangePlan(have, raw, row);
+  const counts = yield* updateExisting(have, row, handled, revision);
   // quote: sent only for pieces whose meta has one ({url, handle, name, text}, or null to clear); written whatever the version
   const current = yield* itemDoc(id);
   if (raw.quote !== undefined && current !== null) {

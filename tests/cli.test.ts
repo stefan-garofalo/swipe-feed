@@ -325,9 +325,9 @@ describe("node scripts/feed.mjs", () => {
       new Map([["GET /api/agent/pending", json(200, { requests })]]),
     );
     expect(result.stdout.split("\n")).toStrictEqual([
-      '{"id":"r1","kind":"edit","piece":7,"title":"","text":"red","images":["https://x/1.png"]}',
-      '{"id":"r2","kind":"batch","piece":null,"title":"","text":"","count":5}',
-      '{"id":"r3","kind":"edit","piece":"thread t9","title":"Th","text":"fix"}',
+      '{"id":"r1","kind":"edit","piece":7,"title":"","text":"red","images":["https://x/1.png"],"planRequired":false,"card":null}',
+      '{"id":"r2","kind":"batch","piece":null,"title":"","text":"","count":5,"planRequired":false,"card":null}',
+      '{"id":"r3","kind":"edit","piece":"thread t9","title":"Th","text":"fix","planRequired":false,"card":null}',
       "",
     ]);
     expect(result.code).toBe(0);

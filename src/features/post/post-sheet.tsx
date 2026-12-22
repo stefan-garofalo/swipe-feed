@@ -226,20 +226,35 @@ const PostForm = ({
         {options.length > 0 && (
           <Field>
             <div className="flex flex-col gap-2">
-              {options.map((option) => (
-                <Toggle
-                  className="h-auto justify-start py-2 text-left whitespace-normal"
-                  data-testid="post-option"
-                  key={option}
-                  onPressedChange={() => {
-                    applyOption(option);
-                  }}
-                  pressed={used.has(option)}
-                  variant="outline"
-                >
-                  {option}
-                </Toggle>
-              ))}
+              {options.map((option) => {
+                const altIndex = card.alts.indexOf(option);
+                const revised =
+                  card.edited &&
+                  altIndex !== -1 &&
+                  (card.revision?.changedAlts.includes(altIndex) ?? false);
+                return (
+                  <Toggle
+                    className="h-auto justify-start py-2 text-left whitespace-normal"
+                    data-revised={revised ? "true" : undefined}
+                    data-testid="post-option"
+                    key={option}
+                    onPressedChange={() => {
+                      applyOption(option);
+                    }}
+                    pressed={used.has(option)}
+                    variant="outline"
+                  >
+                    <span className="flex flex-col gap-1">
+                      {revised ? (
+                        <span className="text-[0.65rem] font-medium tracking-wide text-muted-foreground uppercase">
+                          Updated
+                        </span>
+                      ) : null}
+                      {option}
+                    </span>
+                  </Toggle>
+                );
+              })}
             </div>
             <FieldDescription>
               Tap an option to use it. Once you have typed, a tap adds it at the end.

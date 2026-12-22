@@ -98,13 +98,13 @@ export const TOOLS = [
   },
   {
     description:
-      "Edit (regeneration) and batch requests Stefan sent from the phone that are waiting for the agent, oldest first, with his guidance note and reference image URLs.",
+      "Edit (regeneration) and batch requests Stefan sent from the phone that are waiting for the agent, oldest first. Each edit includes card (note + numbered captions and other parts), planRequired, and reference image URLs. When planRequired is true, the next publish of that piece must include a changePlan (keep|edit|rewrite per part). Planning rule: praised or unmentioned parts stay word for word in the same position; wording complaints get the smallest edit; ambiguity resolves to keep.",
     inputSchema: { properties: {}, type: "object" },
     name: "list_pending",
   },
   {
     description:
-      "Report progress on an edit or batch request: claimed | working | done | failed (with an optional result summary). Marking an edit request done puts the card back at the top of the swipe queue.",
+      "Report progress on an edit or batch request: claimed | working | done | failed (with an optional result summary). Marking an edit request done puts the card back at the top of the swipe queue. Prefer publishing with a changePlan when planRequired; ack done alone lands without content changes.",
     inputSchema: {
       properties: {
         id: { type: "string" },

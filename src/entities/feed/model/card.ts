@@ -27,12 +27,20 @@ export interface Part extends Omit<FullPart, "alts"> {
   readonly alts: readonly string[];
 }
 
-export interface Card extends Omit<DraftCard, "alts"> {
+/** What a landed regeneration kept vs changed (phone Updated summary). */
+export interface RevisionSummary {
+  readonly changed: readonly string[];
+  readonly changedAlts: readonly number[];
+  readonly kept: readonly string[];
+}
+
+export interface Card extends Omit<DraftCard, "alts" | "revision"> {
   readonly alts: readonly string[];
   /** A skip the agent's sync imported (Skipped list only). */
   readonly imported: boolean;
   readonly parts: readonly Part[];
   readonly rejection: Rejection | null;
+  readonly revision: RevisionSummary | null;
   readonly skippedAt: string | null;
   /** A thread's own status (draft, queued, posted...); empty for drafts. */
   readonly status: string;
@@ -92,6 +100,7 @@ const threadCard = (thread: LiveThread): Card => ({
   numbers: "",
   parts: thread.parts.map(partOf),
   quote: null,
+  revision: null,
   source: "",
   thumb: null,
 });

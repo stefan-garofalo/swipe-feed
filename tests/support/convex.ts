@@ -42,12 +42,27 @@ export const addMedia = (t: TestConvex, ...keys: string[]) =>
         ctx.db.insert("media", {
           contentType: key.endsWith(".mp4") ? "video/mp4" : "image/png",
           createdAt: Date.now(),
+          // Distinct etag per key by default so a new key counts as a new image unless tests share etags.
+          etag: `etag-${key}`,
           key,
           size: 3,
           url: `https://blob.example/${key}`,
         }),
       ),
     );
+  });
+
+/** Commit media with an explicit etag (same etag ⇒ same image bytes across keys). */
+export const addMediaWithEtag = (t: TestConvex, key: string, etag: string, size = 3) =>
+  t.run(async (ctx) => {
+    await ctx.db.insert("media", {
+      contentType: key.endsWith(".mp4") ? "video/mp4" : "image/png",
+      createdAt: Date.now(),
+      etag,
+      key,
+      size,
+      url: `https://blob.example/${key}`,
+    });
   });
 
 /** Every row of a table, in insertion order. */

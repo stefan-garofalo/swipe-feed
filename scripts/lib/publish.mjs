@@ -78,6 +78,7 @@ const ITEMS_PER_CALL = 50;
  * @property {DraftValue} title the label
  * @property {number} version the newest of the media's and meta.json's times, in seconds
  * @property {Quote | null} [quote] the quoted post; null removes the quote, no key keeps it
+ * @property {Schema.Schema.Type<typeof import("./schemas.mjs").ChangePlan>} [changePlan] regeneration plan
  */
 
 /**
@@ -356,10 +357,12 @@ const itemFor = (dir, have) =>
       title: orEmpty(meta.title),
       version: up.version,
     };
-    return {
-      item: "quote" in meta ? { ...item, quote: quoteOf(meta.quote) } : item,
-      uploaded: up.uploaded,
-    };
+    /** @type {Item} */
+    let out = "quote" in meta ? { ...item, quote: quoteOf(meta.quote) } : item;
+    if (meta.changePlan !== undefined) {
+      out = { ...out, changePlan: meta.changePlan };
+    }
+    return { item: out, uploaded: up.uploaded };
   });
 
 /**
