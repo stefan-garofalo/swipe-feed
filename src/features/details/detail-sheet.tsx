@@ -181,27 +181,42 @@ const CaptionBlock = ({ item }: { readonly item: DetailItem }) => {
       {options.length > 0 && (
         <div className="flex flex-col gap-2" data-testid="detail-alts">
           <span className="text-xs text-muted-foreground">Caption proposals</span>
-          {options.map((option) => (
-            <div
-              className="flex items-start justify-between gap-2 rounded-lg border px-3 py-2"
-              data-testid="detail-alt"
-              key={option}
-            >
-              <p className="text-sm whitespace-pre-wrap">{option}</p>
-              <Button
-                aria-label="Copy caption proposal"
-                className="size-8 shrink-0"
-                data-testid="detail-alt-copy"
-                onClick={() => {
-                  void copyValue(option);
-                }}
-                size="icon"
-                variant="ghost"
+          {options.map((option) => {
+            const altIndex = item.alts.indexOf(option);
+            const revised =
+              item.edited &&
+              altIndex !== -1 &&
+              (item.revision?.changedAlts.includes(altIndex) ?? false);
+            return (
+              <div
+                className="flex items-start justify-between gap-2 rounded-lg border px-3 py-2"
+                data-revised={revised ? "true" : undefined}
+                data-testid="detail-alt"
+                key={option}
               >
-                <CopyIcon />
-              </Button>
-            </div>
-          ))}
+                <div className="flex min-w-0 flex-col gap-1">
+                  {revised ? (
+                    <span className="text-[0.65rem] font-medium tracking-wide text-muted-foreground uppercase">
+                      Updated
+                    </span>
+                  ) : null}
+                  <p className="text-sm whitespace-pre-wrap">{option}</p>
+                </div>
+                <Button
+                  aria-label="Copy caption proposal"
+                  className="size-8 shrink-0"
+                  data-testid="detail-alt-copy"
+                  onClick={() => {
+                    void copyValue(option);
+                  }}
+                  size="icon"
+                  variant="ghost"
+                >
+                  <CopyIcon />
+                </Button>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

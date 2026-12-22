@@ -61,6 +61,14 @@ export default defineSchema({
     numbers: v.string(),
     quote: nullable(quoteValidator),
     restoredAt: nullable(v.number()),
+    // What a regeneration kept vs changed (phone "Updated" summary). Absent on drafts that never landed a plan.
+    revision: nullable(
+      v.object({
+        changed: v.array(v.string()),
+        changedAlts: v.array(v.number()),
+        kept: v.array(v.string()),
+      }),
+    ),
     source: v.string(),
     threadId: nullable(v.string()),
     thumb: nullable(v.string()),
@@ -85,6 +93,8 @@ export default defineSchema({
   media: defineTable({
     contentType: v.string(),
     createdAt: v.number(),
+    // Blob content etag (same bytes ⇒ same etag across keys). Absent on rows committed before this field shipped.
+    etag: nullable(v.string()),
     // Blob pathname, e.g. m/012-idea-1734700000.mp4
     key: v.string(),
     size: nullable(v.number()),

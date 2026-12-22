@@ -222,6 +222,7 @@ export const itemOut = (item: Item, threadStatus: string | null = null) => ({
   num: item.num ?? null,
   numbers: item.numbers,
   quote: item.quote ?? null,
+  revision: item.revision ?? null,
   source: item.source,
   thumb: thumbPath(item),
   title: item.title,

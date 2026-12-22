@@ -9,6 +9,7 @@ import { read, write } from "./lib/effect/services";
 
 interface MediaRow {
   readonly contentType: string;
+  readonly etag: string | null;
   readonly key: string;
   readonly size: number | null;
   readonly url: string;
@@ -34,6 +35,7 @@ const mediaKeys = read((ctx) => ctx.db.query("media").collect()).pipe(
 export const commit = mutation({
   args: {
     contentType: v.string(),
+    etag: v.union(v.null(), v.string()),
     key: v.string(),
     secret: v.string(),
     size: v.union(v.null(), v.number()),

@@ -34,6 +34,26 @@ export const MetaQuote = Schema.Struct({
   url: draftValue("quote.url"),
 });
 
+/** One keep/edit/rewrite decision for a card part. */
+export const PartPlan = Schema.Struct({
+  action: Schema.Literals(["keep", "edit", "rewrite"]),
+  reason: Schema.String,
+});
+
+/** Agent change plan on a regeneration publish (`meta.json` `changePlan`). */
+export const ChangePlan = Schema.Struct({
+  alts: Schema.Array(PartPlan),
+  aspect: PartPlan,
+  caption: PartPlan,
+  image: PartPlan,
+  kind: PartPlan,
+  numbers: PartPlan,
+  quote: PartPlan,
+  source: PartPlan,
+  thumb: PartPlan,
+  title: PartPlan,
+});
+
 /** `pieces/<id>/meta.json` (see README "Making a draft"). Each field's message is its problem line. */
 export const PieceMeta = Schema.Struct({
   alts: Schema.optionalKey(
@@ -42,6 +62,8 @@ export const PieceMeta = Schema.Struct({
   aspect: draftValue("aspect"),
   batch: draftValue("batch"),
   caption: draftValue("caption"),
+  /** Required on publish while a planRequired edit request is open for this piece. */
+  changePlan: Schema.optionalKey(ChangePlan),
   created: draftValue("created"),
   kind: draftValue("kind"),
   media: Schema.optionalKey(
@@ -98,20 +120,46 @@ export const Ignored = Schema.Unknown;
 
 /** What the phone sent with an edit or batch request. */
 export const RequestPayload = Schema.Struct({
+  baseline: Schema.optionalKey(Schema.Json),
+  changePlan: Schema.optionalKey(ChangePlan),
   count: Schema.optionalKey(Schema.Json),
   images: Schema.optionalKey(Schema.Array(Schema.String)),
+  planRequired: Schema.optionalKey(Schema.Boolean),
   text: optionalText,
   thread: optionalText,
   title: optionalText,
 });
 
+/** Numbered caption + other parts on a pending edit (for writing a change plan). */
+export const PendingCard = Schema.Struct({
+  note: Schema.String,
+  parts: Schema.optionalKey(
+    Schema.NullOr(
+      Schema.Struct({
+        alts: Schema.Array(Schema.Struct({ n: Schema.Finite, text: Schema.String })),
+        aspect: Schema.NullOr(Schema.Finite),
+        caption: Schema.String,
+        image: Schema.NullOr(Schema.String),
+        kind: Schema.String,
+        numbers: Schema.String,
+        quote: Schema.NullOr(Schema.Json),
+        source: Schema.String,
+        thumb: Schema.NullOr(Schema.String),
+        title: Schema.String,
+      }),
+    ),
+  ),
+});
+
 /** One edit or batch request from `GET /api/agent/pending`. */
 export const PendingRequest = Schema.Struct({
+  card: Schema.optionalKey(PendingCard),
   id: Schema.String,
   images: Schema.optionalKey(Schema.Array(Schema.String)),
   kind: Schema.String,
   num: optionalNumber,
   payload: RequestPayload,
+  planRequired: Schema.optionalKey(Schema.Boolean),
   title: optionalText,
 });
 

@@ -28,7 +28,9 @@ import { piecesDir, ROOT } from "./settings.mjs";
 /** @typedef {Schema.Schema.Type<typeof ThreadAnswer>["thread"]["parts"][number]} ThreadPart */
 
 export const USAGE =
-  'usage: feed new <slug> [--batch name] | publish <piece>... | --all | thread put <id> <file.json> | thread get <id> | pending | take <id> | ack <id> <status> [summary] | refs <id> | ledger [file] | rejections [--status open|settled|all] | settle <id>... [--note "..."]';
+  'usage: feed new <slug> [--batch name] | publish <piece>... | --all | thread put <id> <file.json> | thread get <id> | pending | take <id> | ack <id> <status> [summary] | refs <id> | ledger [file] | rejections [--status open|settled|all] | settle <id>... [--note "..."]\n' +
+  "  regeneration: read pending.card (note + numbered captions), put changePlan in meta.json, then publish.\n" +
+  "  planning rule: praised/unmentioned parts = keep (same words, same slot); wording complaints = smallest edit; ambiguity = keep.";
 const NEW_USAGE = "usage: feed new <slug> [--batch name]";
 const ACK_USAGE = 'usage: feed ack <id> <working|done|failed> ["summary"]';
 const REJECTIONS_USAGE = "usage: feed rejections [--status open|settled|all]";
@@ -295,6 +297,8 @@ const runPending = () =>
         ["text", payload.text ?? ""],
         ["count", payload.count],
         ["images", request.images],
+        ["planRequired", request.planRequired === true],
+        ["card", request.card ?? null],
       ]);
       yield* Console.log(JSON.stringify(line));
     }

@@ -37,6 +37,25 @@ export const QuoteBadge = ({ card }: { readonly card: Card }) => {
   );
 };
 
+const revisionLine = (card: Card) => {
+  const { revision } = card;
+  if (revision === null || revision === undefined) {
+    return null;
+  }
+  const changed = revision.changed.join(", ");
+  const kept = revision.kept.join(", ");
+  if (changed === "" && kept === "") {
+    return null;
+  }
+  if (changed === "") {
+    return `Kept: ${kept}`;
+  }
+  if (kept === "") {
+    return `Changed: ${changed}`;
+  }
+  return `Changed: ${changed}. Kept: ${kept}`;
+};
+
 export const CardBadges = ({
   card,
   className,
@@ -45,13 +64,21 @@ export const CardBadges = ({
   readonly className?: string;
 }) => {
   const tag = threadTag(card);
+  const summary = card.edited && card.regen === null ? revisionLine(card) : null;
   return (
-    <div className={cn("flex flex-wrap items-center gap-1.5", className)}>
-      {card.edited && card.regen === null && <Badge data-testid="badge-updated">Updated</Badge>}
-      {card.deferred !== null && <Badge variant="secondary">Later</Badge>}
-      {card.thread && <Badge variant="secondary">Thread · {card.parts.length} posts</Badge>}
-      {tag !== null && <Badge variant="secondary">{tag}</Badge>}
-      <QuoteBadge card={card} />
+    <div className={cn("flex flex-col gap-1", className)}>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {card.edited && card.regen === null && <Badge data-testid="badge-updated">Updated</Badge>}
+        {card.deferred !== null && <Badge variant="secondary">Later</Badge>}
+        {card.thread && <Badge variant="secondary">Thread · {card.parts.length} posts</Badge>}
+        {tag !== null && <Badge variant="secondary">{tag}</Badge>}
+        <QuoteBadge card={card} />
+      </div>
+      {summary !== null && (
+        <p className="text-xs text-muted-foreground" data-testid="revision-summary">
+          {summary}
+        </p>
+      )}
     </div>
   );
 };

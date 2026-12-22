@@ -44,6 +44,16 @@ const SkippedCardSchema = Schema.Struct({
   quote: orDefault(Schema.NullOr(QuoteSchema), null),
   regen: Schema.Null.pipe(Schema.withDecodingDefault(Effect.succeed(null))),
   rejection: orDefault(Schema.NullOr(RejectionSchema), null),
+  revision: orDefault(
+    Schema.NullOr(
+      Schema.Struct({
+        changed: Schema.Array(Schema.String),
+        changedAlts: Schema.Array(Schema.Finite),
+        kept: Schema.Array(Schema.String),
+      }),
+    ),
+    null,
+  ),
   skippedAt: MaybeText,
   source: Text,
   status: Text,

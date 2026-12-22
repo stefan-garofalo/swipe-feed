@@ -173,7 +173,26 @@ describe("the feed", () => {
       await expect(item("p1")).resolves.toMatchObject({
         regen: { note: "lighter background", status: "queued" },
       });
-      await upsertItems([piece(1, { caption: "New", version: 2 })]);
+      const keep = { action: "keep" as const, reason: "unmentioned" };
+      const rewrite = { action: "rewrite" as const, reason: "new caption" };
+      await upsertItems([
+        piece(1, {
+          caption: "New",
+          changePlan: {
+            alts: [],
+            aspect: keep,
+            caption: rewrite,
+            image: keep,
+            kind: keep,
+            numbers: keep,
+            quote: keep,
+            source: keep,
+            thumb: keep,
+            title: keep,
+          },
+          version: 2,
+        }),
+      ]);
       await expect(item("p1")).resolves.toMatchObject({ caption: "New", edited: true });
       const r = await requestRow(t, must(e.requestId, "edit answered no request id"));
       expect(r?.status).toBe("done");
@@ -403,12 +422,14 @@ describe("the feed", () => {
       const requestId = must(e.requestId, "edit answered no request id");
       const p = await run(pending);
       expect(p.requests).toHaveLength(1);
-      expect(p.requests[0]?.payload).toStrictEqual({
+      expect(p.requests[0]?.payload).toMatchObject({
         images: ["refs/2026-12-21/a.jpg"],
         piece: 1,
+        planRequired: true,
         text: "shorter title",
         title: "Piece 1",
       });
+      expect(p.requests[0]?.payload).toHaveProperty("baseline");
       const claimed = await run(claim(requestId));
       const claimedAgain = await run(claim(requestId));
       expect([claimed.ok, claimedAgain.ok]).toStrictEqual([true, false]);
