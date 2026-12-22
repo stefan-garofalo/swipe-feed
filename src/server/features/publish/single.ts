@@ -1,8 +1,11 @@
 // One standalone post: check it is not up already, upload its media (reusing a saved upload), commit, send, finish.
+// Quote posts never reach X on self-serve plans: they hand off to the owner (awaiting_owner) instead.
 import { api } from "@convex/_generated/api";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { quoteTweetId } from "../../integrations/x/text";
+import { AppConfig, convexCfg } from "../../platform/config/app-config";
+import { notifyQuoteReady } from "../push/operations";
 import type { Outcome } from "./contract";
 import type { Run, RunSteps } from "./run";
 import { decodePostPayload, EMPTY_POST } from "./schemas";
@@ -59,12 +62,32 @@ const media = (steps: RunSteps, run: Run, key: string) =>
     );
   });
 
+/** Hand the quote post to the owner: park it, push a deep link, never call X. */
+const handOffQuote = (steps: RunSteps, run: Run, caption: string) =>
+  Effect.gen(function* () {
+    const settings = yield* AppConfig;
+    const outcome = yield* steps.backend.mutation(api.publisher.handOffQuote, {
+      cfg: convexCfg(settings),
+      id: run.request.id,
+      token: run.token,
+    });
+    if (outcome === "awaiting_owner") {
+      const title = caption.length > 80 ? `${caption.slice(0, 77)}…` : caption;
+      yield* notifyQuoteReady(run.request.id, title);
+    }
+    return outcome;
+  });
+
 export const postSingle = (steps: RunSteps, run: Run) =>
   Effect.gen(function* () {
     const payload = Option.getOrElse(decodePostPayload(run.request.payload), () => EMPTY_POST);
     const caption = payload.caption.trim();
     if (caption === "") {
       return yield* steps.fail("caption is empty");
+    }
+    // Self-serve X plans refuse quote_tweet_id: divert before media upload or ledger commit.
+    if (payload.quoteUrl.trim() !== "") {
+      return yield* handOffQuote(steps, run, caption);
     }
     const blocked = yield* blocker(steps, caption);
     if (Option.isSome(blocked)) {

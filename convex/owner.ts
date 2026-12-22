@@ -93,8 +93,10 @@ export const requestAction = mutation({
       ctx,
       asOwner(token, (cfg) =>
         asResult(
-          Effect.tap(actOnRequest(action, id, jsonOf(scheduleAt), cfg), () => {
-            if (action === "retry") {
+          Effect.tap(actOnRequest(action, id, jsonOf(scheduleAt), cfg), (result) => {
+            const handedOff =
+              result instanceof Object && "handedOff" in result && result.handedOff === true;
+            if (action === "drop_quote" || (action === "retry" && !handedOff)) {
               return handOffRetry(id, cfg);
             }
             if (action === "reschedule") {

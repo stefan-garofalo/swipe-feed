@@ -2,9 +2,11 @@
 // The actions that fit where a card or request is now. In the queue or out for regeneration: approve (post or
 // schedule), regenerate, skip, or bring it to the front of the deck. Scheduled or posting soon: a new time, or back to
 // the drafts. Failed: retry or back to drafts. Skipped: restore. Posted: view it on X. Threads and batches get theirs.
+import { quoteUrl } from "@convex/lib/text";
 import {
   CalendarClockIcon,
   CheckIcon,
+  LinkIcon,
   RefreshCwIcon,
   RotateCcwIcon,
   Undo2Icon,
@@ -13,6 +15,7 @@ import {
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { Card, Detail, DetailItem } from "@/entities/feed";
+import { hasQuotePayload } from "@/entities/feed";
 import { fromLocalInput, nextHourInput } from "@/modules/time";
 import { Button } from "@/ui/button";
 import { Field, FieldLabel } from "@/ui/field";
@@ -22,6 +25,11 @@ import { Spinner } from "@/ui/spinner";
 export interface DetailHandlers {
   readonly onCancelRegen: (card: Card) => void;
   readonly onCancelRequest: (requestId: string) => void;
+  /** Failed quote post → awaiting_owner, then open the hand-off sheet. */
+  readonly onHandoff: (requestId: string) => void;
+  /** Record a failed quote as posted with its X status URL; true when saved. */
+  readonly onMarkPosted: (requestId: string, tweetUrl: string) => Promise<boolean>;
+  readonly onOpenHandoff: (requestId: string) => void;
   readonly onOpenInFeed: (card: Card) => void;
   readonly onOpenThread: (thread: Card) => void;
   readonly onPost: (card: Card) => void;
@@ -112,6 +120,71 @@ const Reschedule = ({
   );
 };
 
+/** Paste the X status URL for a quote already posted by hand (failed 403 path). */
+const MarkPosted = ({
+  handlers,
+  requestId,
+}: {
+  readonly handlers: DetailHandlers;
+  readonly requestId: string;
+}) => {
+  const [open, setOpen] = useState(false);
+  const [url, setUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const trimmed = url.trim();
+  const linkOk = trimmed !== "" && quoteUrl(trimmed) !== null;
+  if (!open) {
+    return (
+      <Action
+        onPress={() => {
+          setOpen(true);
+        }}
+        testId="detail-mark-posted"
+        variant="default"
+      >
+        <LinkIcon data-icon="inline-start" />
+        Mark as posted…
+      </Action>
+    );
+  }
+  return (
+    <Field>
+      <FieldLabel htmlFor="detail-mark-posted-url">Your post on X</FieldLabel>
+      <div className="flex flex-col gap-2">
+        <Input
+          className="h-11"
+          data-testid="detail-mark-posted-url"
+          id="detail-mark-posted-url"
+          onChange={(event) => {
+            setUrl(event.target.value);
+          }}
+          placeholder="x.com/you/status/…"
+          type="url"
+          value={url}
+        />
+        <Button
+          className="h-11"
+          data-testid="detail-mark-posted-save"
+          disabled={!linkOk || busy}
+          onClick={() => {
+            setBusy(true);
+            const save = async () => {
+              if (await handlers.onMarkPosted(requestId, trimmed)) {
+                setOpen(false);
+              }
+              setBusy(false);
+            };
+            void save();
+          }}
+        >
+          {busy && <Spinner data-icon="inline-start" />}
+          Mark as posted
+        </Button>
+      </div>
+    </Field>
+  );
+};
+
 const draftActions = (item: DetailItem, guidance: string, handlers: DetailHandlers) => (
   <>
     <Action
@@ -165,13 +238,41 @@ const itemActions = (
 ) => {
   const { request } = detail;
   const { where } = item;
+  const quoteWaiting = where === "awaiting_owner" && request !== null;
+  const failedQuote = where === "failed" && request !== null && hasQuotePayload(request.payload);
   return (
     <>
       {(where === "queue" || where === "edit") && draftActions(item, guidance, handlers)}
       {(where === "scheduled" || where === "queued") && request !== null && (
         <Reschedule handlers={handlers} requestId={request.id} />
       )}
-      {where === "failed" && request !== null && (
+      {quoteWaiting && (
+        <Action
+          onPress={() => {
+            handlers.onOpenHandoff(request.id);
+          }}
+          testId="detail-open-handoff"
+          variant="default"
+        >
+          <CheckIcon data-icon="inline-start" />
+          Post the quote in X
+        </Action>
+      )}
+      {failedQuote && (
+        <>
+          <MarkPosted handlers={handlers} requestId={request.id} />
+          <Action
+            onPress={() => {
+              handlers.onHandoff(request.id);
+            }}
+            testId="detail-handoff"
+          >
+            <CheckIcon data-icon="inline-start" />
+            Hand off to post in X
+          </Action>
+        </>
+      )}
+      {where === "failed" && request !== null && !failedQuote && (
         <Action
           onPress={() => {
             handlers.onRetry(request.id);
@@ -183,7 +284,10 @@ const itemActions = (
           Retry
         </Action>
       )}
-      {(where === "scheduled" || where === "queued" || where === "failed") && (
+      {(where === "scheduled" ||
+        where === "queued" ||
+        where === "failed" ||
+        where === "awaiting_owner") && (
         <Action
           onPress={() => {
             handlers.onUndo(item);

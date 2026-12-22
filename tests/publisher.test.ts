@@ -95,6 +95,29 @@ const outcomeOf = async (run: ReturnType<typeof publish>) => {
 const cancel = (id: string) => requestAction(t, "cancel", id);
 const retry = (id: string) => requestAction(t, "retry", id);
 
+/** Force failed state as if the old API path 403'd before quote hand-off (#29). */
+const failQuote = (convex: TestConvex, rid: string) =>
+  convex.run(async (ctx) => {
+    const row = await ctx.db
+      .query("requests")
+      .withIndex("byId", (q) => q.eq("id", rid))
+      .unique();
+    if (row === null) {
+      throw new Error("missing request");
+    }
+    await ctx.db.patch(row._id, {
+      result: "You can only reply to or quote posts where you are mentioned or are the author.",
+      status: "failed",
+    });
+    const decision = await ctx.db
+      .query("decisions")
+      .withIndex("byRequest", (q) => q.eq("requestId", rid))
+      .unique();
+    if (decision !== null) {
+      await ctx.db.patch(decision._id, { status: "failed" });
+    }
+  });
+
 /** Post now, wait out the hold and run the publisher once. */
 const postNowAndPublish = async () => {
   const r = await post("p1");
@@ -211,11 +234,137 @@ describe("publisher", () => {
       });
     });
 
-    it("a quote post sends quote_tweet_id from the link", async () => {
-      await post("p1", { quoteUrl: "https://x.com/EffectTS_/status/1868000000000000001" });
+    it("a quote post hands off to the owner and never calls X", async () => {
+      const r = await post("p1", {
+        quoteUrl: "https://x.com/EffectTS_/status/1868000000000000001",
+      });
+      due();
+      await expect(publish()).resolves.toStrictEqual([
+        { id: requestIdOf(r), outcome: "awaiting_owner" },
+      ]);
+      expect(x.posts).toHaveLength(0);
+      expect(x.uploads).toHaveLength(0);
+      await expect(req(requestIdOf(r))).resolves.toMatchObject({ status: "awaiting_owner" });
+    });
+
+    it("awaiting_owner quote posts stay out of the due queue", async () => {
+      const rid = requestIdOf(
+        await post("p1", { quoteUrl: "https://x.com/EffectTS_/status/1868000000000000001" }),
+      );
       due();
       await publish();
-      expect(x.posts[0]?.quoteTweetId).toBe("1868000000000000001");
+      await expect(decisionOf("p1")).resolves.toMatchObject({ status: "awaiting_owner" });
+      await expect(req(rid)).resolves.toMatchObject({
+        result: "Waiting for you to post the quote in X",
+      });
+      await expect(publish()).resolves.toStrictEqual([]);
+    });
+
+    it("drop quote from awaiting_owner then publishes without quote_tweet_id", async () => {
+      const rid = requestIdOf(
+        await post("p1", { quoteUrl: "https://x.com/EffectTS_/status/1868000000000000001" }),
+      );
+      due();
+      await publish();
+      const dropped = await requestAction(t, "drop_quote", rid);
+      expect(dropped.status).toBe(200);
+      due();
+      await expect(publish()).resolves.toStrictEqual([{ id: rid, outcome: "posted" }]);
+      expect(x.posts).toStrictEqual([
+        { mediaIds: ["media1"], quoteTweetId: null, text: "Caption for p1" },
+      ]);
+    });
+
+    it("mark posted from awaiting_owner never calls X", async () => {
+      const rid = requestIdOf(
+        await post("p1", { quoteUrl: "https://x.com/EffectTS_/status/1868000000000000001" }),
+      );
+      due();
+      await publish();
+      const marked = await requestAction(
+        t,
+        "mark_posted",
+        rid,
+        "https://x.com/stefangarofalo/status/777",
+      );
+      expect(marked.status).toBe(200);
+      expect(x.posts).toHaveLength(0);
+      await expect(req(rid)).resolves.toMatchObject({ status: "posted", xTweetId: "777" });
+      await expect(decisionOf("p1")).resolves.toMatchObject({
+        tweetUrl: "https://x.com/stefangarofalo/status/777",
+      });
+    });
+
+    it("retry on a failed quote post hands off instead of calling X", async () => {
+      const rid = requestIdOf(
+        await post("p1", { quoteUrl: "https://x.com/EffectTS_/status/1868000000000000001" }),
+      );
+      await failQuote(t, rid);
+      const handed = await requestAction(t, "retry", rid);
+      expect(handed.status).toBe(200);
+      await expect(req(rid)).resolves.toMatchObject({ status: "awaiting_owner" });
+      due();
+      await expect(publish()).resolves.toStrictEqual([]);
+      expect(x.posts).toHaveLength(0);
+    });
+
+    it("failed quote posts stay failed after publish (no auto hand-off)", async () => {
+      const rid = requestIdOf(
+        await post("p1", { quoteUrl: "https://x.com/EffectTS_/status/1868000000000000001" }),
+      );
+      await failQuote(t, rid);
+      due();
+      await expect(publish()).resolves.toStrictEqual([]);
+      await expect(req(rid)).resolves.toMatchObject({ status: "failed" });
+      expect(x.posts).toHaveLength(0);
+    });
+
+    it("mark posted from failed quote with X link never calls X or hands off", async () => {
+      const rid = requestIdOf(
+        await post("p1", { quoteUrl: "https://x.com/EffectTS_/status/1868000000000000001" }),
+      );
+      await failQuote(t, rid);
+      const without = await requestAction(t, "mark_posted", rid);
+      expect(without.status).toBe(400);
+      const marked = await requestAction(
+        t,
+        "mark_posted",
+        rid,
+        "x.com/stefangarofalo/status/2135393022338855171",
+      );
+      expect(marked.status).toBe(200);
+      expect(x.posts).toHaveLength(0);
+      await expect(req(rid)).resolves.toMatchObject({
+        status: "posted",
+        xTweetId: "2135393022338855171",
+      });
+      await expect(decisionOf("p1")).resolves.toMatchObject({
+        status: "posted",
+        tweetUrl: "https://x.com/stefangarofalo/status/2135393022338855171",
+      });
+    });
+
+    it("a second approve while awaiting_owner reuses the hand-off request", async () => {
+      const quoteUrl = "https://x.com/EffectTS_/status/1868000000000000001";
+      const first = await post("p1", { quoteUrl });
+      due();
+      await publish();
+      const rid = requestIdOf(first);
+      await expect(req(rid)).resolves.toMatchObject({ status: "awaiting_owner" });
+      const again = await post("p1", {
+        caption: "Caption for p1",
+        key: "zzzzzzzz-9999",
+        quoteUrl,
+      });
+      expect(requestIdOf(again)).toBe(rid);
+      const posts = await t.run(
+        async (ctx) =>
+          await ctx.db
+            .query("requests")
+            .withIndex("byItem", (q) => q.eq("itemId", "p1"))
+            .collect(),
+      );
+      expect(posts.filter((row) => row.kind === "post")).toHaveLength(1);
     });
 
     it("two overlapping cron runs send it once", async () => {

@@ -17,7 +17,7 @@ import type { Live } from "@/entities/feed/remote";
 import type { Settings } from "@/entities/settings";
 import { newKey } from "@/modules/device";
 import type { FeedControls } from "./feed-controls";
-import { NO_SHEET } from "./feed-sheet";
+import { detailTarget, NO_SHEET } from "./feed-sheet";
 import type { FeedSheet } from "./feed-sheet";
 import { useActivityActions } from "./use-activity-actions";
 import { useDeckActions } from "./use-deck-actions";
@@ -58,17 +58,43 @@ const activityDotOf = (status: FeedStatus | null): ActivityDot => {
   return status.failed > 0 ? "failed" : "open";
 };
 
+/** Deep link from a quote-ready push: `/?handoff=<requestId>`. Strips the query after reading. */
+const sheetFromUrl = (): FeedSheet => {
+  if (!("document" in globalThis)) {
+    return NO_SHEET;
+  }
+  const id = new URLSearchParams(window.location.search).get("handoff")?.trim() ?? "";
+  if (id === "") {
+    return NO_SHEET;
+  }
+  const url = new URL(window.location.href);
+  url.searchParams.delete("handoff");
+  const next = `${url.pathname}${url.search}${url.hash}`;
+  window.history.replaceState(window.history.state, "", next === "" ? "/" : next);
+  return { kind: "handoff", requestId: id };
+};
+
+const liveDetailTarget = (sheet: FeedSheet) => {
+  if (sheet.kind === "detail") {
+    return sheet.target;
+  }
+  if (sheet.kind === "handoff") {
+    return detailTarget({ itemId: null, requestId: sheet.requestId, threadId: null });
+  }
+  return null;
+};
+
 export const useFeedPage = () => {
   const feed = useFeed();
   const writes = useFeedWrites();
   const online = useLiveConnected();
   const server = useServerSettings();
   const push = usePush();
-  const [sheet, setSheet] = useState<FeedSheet>(NO_SHEET);
+  const [sheet, setSheet] = useState<FeedSheet>(sheetFromUrl);
   const [frontId, setFrontId] = useState<string | null>(null);
   const [rejectFor, setRejectFor] = useState<Card | null>(null);
   const activity = useActivity(sheet.kind === "activity");
-  const detail = useDetail(sheet.kind === "detail" ? sheet.target : null);
+  const detail = useDetail(liveDetailTarget(sheet));
 
   const ready = feed.status === "ready";
   const cards = ready ? feed.value.cards : [];

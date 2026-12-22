@@ -29,12 +29,14 @@ export const activityRoute = ownerRoute(() =>
   ).pipe(Effect.map(json)),
 );
 
-/** Cancel, retry or reschedule; a Retry publishes right away instead of waiting for the next cron tick. */
+/** Cancel, retry, drop quote, or reschedule; Retry / drop_quote publish right away (cron is the backstop). */
 export const requestRoute = ownerRoute((request: Request) =>
   Effect.gen(function* () {
     const body = yield* decodeBody(ActionBody, request);
     const result = yield* requestAction(body);
-    if (body.action === "retry") {
+    const handedOff =
+      result instanceof Object && "handedOff" in result && result.handedOff === true;
+    if (body.action === "drop_quote" || (body.action === "retry" && !handedOff)) {
       yield* followUp({ publish: true, requestId: body.id, runAt: null });
     }
     // Spread: an interface has no index signature, its copy's anonymous type does (see ResponseBody).

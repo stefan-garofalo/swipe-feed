@@ -353,6 +353,40 @@ const notifyPosted = Effect.fn("Publisher.notifyPosted")(function* (
   }
 });
 
+/**
+ * Self-serve X API plans refuse quote posts: park the claimed single post for the owner to post in the X app.
+ * Never writes an xPosts ledger row, so Undo and drop-quote still work, and the API never sends this caption as a quote.
+ */
+const handOffQuoteRequest = Effect.fn("Publisher.handOffQuote")(function* (
+  id: string,
+  token: string,
+  appUrl: string,
+) {
+  const row = yield* requestDoc(id);
+  if (row === null || row.lockToken !== token || !LIVE.includes(row.status)) {
+    return "canceled" as const;
+  }
+  if (row.kind !== "post") {
+    return "canceled" as const;
+  }
+  const at = yield* now;
+  const result = "Waiting for you to post the quote in X";
+  yield* write((ctx) =>
+    ctx.db.patch(row._id, {
+      lockToken: null,
+      result,
+      status: "awaiting_owner",
+      updatedAt: at,
+    }),
+  );
+  yield* patchDecisionsForRequest(id, { error: null, status: "awaiting_owner" }, ["posted"]);
+  const item = filled(row.itemId) ? yield* itemDoc(row.itemId) : null;
+  if (item !== null) {
+    yield* emit("quote_ready", pieceOf(item), { requestId: id, status: "awaiting_owner" }, appUrl);
+  }
+  return "awaiting_owner" as const;
+});
+
 interface Finish {
   readonly appUrl: string;
   readonly id: string;
@@ -665,6 +699,13 @@ export const fail = mutation({
   args: { id: v.string(), message: v.string(), secret: v.string(), token: v.string() },
   handler: (ctx, { id, message, secret, token }) =>
     runMutation(ctx, asServer(secret, failRequest(id, message, token))),
+});
+
+/** Park a claimed quote post for the owner; never calls X. */
+export const handOffQuote = mutation({
+  args: { cfg: cfgValidator, id: v.string(), secret: v.string(), token: v.string() },
+  handler: (ctx, { cfg, id, secret, token }) =>
+    runMutation(ctx, asServer(secret, handOffQuoteRequest(id, token, cfg.appUrl))),
 });
 
 export const requeue = mutation({

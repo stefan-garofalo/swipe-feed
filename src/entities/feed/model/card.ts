@@ -218,6 +218,9 @@ export const attachedCaption = (item: Pick<DetailItem, "caption" | "decision">):
 
 /** What the details sheet calls the caption, from where the card is now. */
 export const captionLabel = (where: string): string => {
+  if (where === "awaiting_owner") {
+    return "Caption to post in X";
+  }
   if (where === "posting" || where === "queued" || where === "scheduled") {
     return "Scheduled caption";
   }

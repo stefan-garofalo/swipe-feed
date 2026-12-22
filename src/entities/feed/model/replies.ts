@@ -16,6 +16,8 @@ export interface WriteReply {
   readonly deferred: string | null;
   /** The same approval came in twice (a retried tap): nothing new was queued. */
   readonly duplicate: boolean;
+  /** A failed quote was parked for the owner instead of retried through X. */
+  readonly handedOff: boolean;
   readonly of: number;
   readonly rejection: Rejection | null;
   readonly requestId: string | null;
@@ -31,6 +33,7 @@ export interface WriteReply {
 export interface ReplyFields {
   readonly deferred?: string | null;
   readonly duplicate?: boolean;
+  readonly handedOff?: boolean;
   readonly of?: number;
   readonly ok?: true;
   readonly rejection?: Rejection | null;
@@ -45,6 +48,7 @@ export interface ReplyFields {
 export const toReply = (fields: ReplyFields): WriteReply => ({
   deferred: fields.deferred ?? null,
   duplicate: fields.duplicate ?? false,
+  handedOff: fields.handedOff ?? false,
   of: fields.of ?? 0,
   rejection: fields.rejection ?? null,
   requestId: fields.requestId ?? null,

@@ -204,7 +204,15 @@ export const feedCards = Effect.gen(function* () {
   ];
 });
 
-const OPEN_STATUSES = ["queued", "claimed", "sent", "working", "posting", "failed"];
+const OPEN_STATUSES = [
+  "awaiting_owner",
+  "queued",
+  "claimed",
+  "sent",
+  "working",
+  "posting",
+  "failed",
+];
 
 /** Status line data: open and failed requests, the agent's and the publisher's last check-in, and what is waiting. */
 export const statusInfo = Effect.gen(function* () {
@@ -483,7 +491,7 @@ const duplicateReply = (request: Req) => ({
   when: request.scheduleMode ?? null,
 });
 
-const STILL_GOING = new Set(["queued", "claimed", "posting", "posted"]);
+const STILL_GOING = new Set(["awaiting_owner", "queued", "claimed", "posting", "posted"]);
 
 /**
  * The request an approval repeats, if any: the phone retries a POST after a network drop (same idempotency key), or

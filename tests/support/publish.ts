@@ -157,11 +157,19 @@ export const decide = async (t: TestConvex, body: Json) =>
 export const threadAct = async (t: TestConvex, body: Json) =>
   answer(await t.mutation(api.threads.act, { body, cfg: cfgOf(), secret: SERVER_SECRET }));
 
-/** POST /api/request (and owner.requestAction): cancel (Undo), retry, reschedule. */
-export const requestAction = async (t: TestConvex, action: string, id: string) =>
-  answer(
-    await t.mutation(api.requests.action, { action, cfg: cfgOf(), id, secret: SERVER_SECRET }),
-  );
+/** POST /api/request (and owner.requestAction): cancel (Undo), retry, reschedule, hand-off actions. */
+export const requestAction = async (
+  t: TestConvex,
+  action: string,
+  id: string,
+  scheduleAt?: string,
+) => {
+  const args =
+    scheduleAt === undefined
+      ? { action, cfg: cfgOf(), id, secret: SERVER_SECRET }
+      : { action, cfg: cfgOf(), id, scheduleAt, secret: SERVER_SECRET };
+  return answer(await t.mutation(api.requests.action, args));
+};
 
 /** The swipe feed's cards. */
 export const cards = (t: TestConvex) => t.query(api.feed.cards, { secret: SERVER_SECRET });

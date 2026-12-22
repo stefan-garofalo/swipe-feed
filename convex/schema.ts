@@ -31,7 +31,7 @@ export default defineSchema({
     note: nullable(v.string()),
     requestId: nullable(v.string()),
     scheduleAt: nullable(v.number()),
-    // pass | edit | queued | scheduled | posting | posted | failed
+    // pass | edit | queued | scheduled | posting | posted | failed | awaiting_owner
     status: v.string(),
     tweetUrl: nullable(v.string()),
     updatedAt: v.number(),
@@ -141,7 +141,7 @@ export default defineSchema({
     result: nullable(v.string()),
     runAt: nullable(v.number()),
     scheduleMode: nullable(v.union(v.literal("now"), v.literal("auto"), v.literal("at"))),
-    // queued | claimed | sent | working | posting | posted | done | failed | canceled
+    // queued | claimed | sent | working | posting | posted | done | failed | canceled | awaiting_owner
     status: v.string(),
     updatedAt: v.number(),
     xMediaIds: nullable(v.array(v.string())),

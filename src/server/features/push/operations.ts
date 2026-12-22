@@ -168,3 +168,14 @@ export const notifyRevisions = (landed: number) =>
         title: "Revised drafts ready",
         url: "/",
       });
+
+/**
+ * Quote posts cannot go out through the X API on self-serve plans: tell the owner the hand-off view is ready.
+ * Never fails.
+ */
+export const notifyQuoteReady = (requestId: string, title: string) =>
+  notify({
+    body: title === "" ? "Open Swipe Feed to post the quote in X" : title,
+    title: "Quote post ready",
+    url: `/?handoff=${encodeURIComponent(requestId)}`,
+  });

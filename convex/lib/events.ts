@@ -15,6 +15,7 @@ export type AgentEvent =
   | "piece_approved"
   | "piece_posted"
   | "piece_rejected"
+  | "quote_ready"
   | "regeneration_requested";
 
 export interface EventFields {

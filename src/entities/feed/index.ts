@@ -35,6 +35,7 @@ export type {
 export {
   activityTabs,
   detailRequestLine,
+  hasQuotePayload,
   isLater,
   isLiveEdit,
   isPostKind,
