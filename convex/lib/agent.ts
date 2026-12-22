@@ -36,6 +36,7 @@ import {
   isPostKind,
   OPEN_AGENT,
   payloadOf,
+  QUEUE_STATUSES,
   reschedule,
 } from "./requests";
 import { zoned } from "./schedule/slots";
@@ -508,9 +509,9 @@ const queueEntry = Effect.fn("Agent.queueEntry")(function* (row: Req, timeZone: 
   };
 });
 
-/** GET /api/agent/queue: queued/scheduled posts in time order with local slot times. */
+/** GET /api/agent/queue: queued/scheduled posts and owner hand-offs in time order with local slot times. */
 export const queue = Effect.fn("Agent.queue")(function* (timeZone: string) {
-  const rows = yield* requestsIn(IN_FLIGHT);
+  const rows = yield* requestsIn(QUEUE_STATUSES);
   const posts = rows
     .filter((row) => isPostKind(row.kind))
     .toSorted(

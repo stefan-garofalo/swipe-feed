@@ -13,6 +13,7 @@ import { ActivitySheet, SpacingControl } from "@/features/activity";
 import { BatchSheet, RegenerateSheet } from "@/features/compose";
 import type { BatchInput } from "@/features/compose";
 import { DetailSheet } from "@/features/details";
+import { HandoffSheet } from "@/features/handoff";
 import { PostSheet } from "@/features/post";
 import { SkippedSheet } from "@/features/skipped";
 import { MakeThreadSheet, ThreadSheet } from "@/features/threads";
@@ -147,6 +148,38 @@ export const FeedSheets = ({ page }: { readonly page: FeedPage }) => {
         onClose={page.handleClose}
         open={sheet.kind === "detail"}
         timeZone={timeZone}
+      />
+      <HandoffSheet
+        detail={page.detail}
+        onCancel={(requestId) => {
+          const run = async () => {
+            if (replyOf(await writes.requestAction("cancel", requestId)) !== null) {
+              page.handleClose();
+              toast("Canceled. Back in your drafts");
+            }
+          };
+          void run();
+        }}
+        onClose={page.handleClose}
+        onDropQuote={(requestId) => {
+          const run = async () => {
+            if (replyOf(await writes.requestAction("drop_quote", requestId)) !== null) {
+              page.handleClose();
+              toast("Quote dropped · posting without it");
+            }
+          };
+          void run();
+        }}
+        onMarkPosted={(requestId, tweetUrl) => {
+          const run = async () => {
+            if (replyOf(await writes.requestAction("mark_posted", requestId, tweetUrl)) !== null) {
+              page.handleClose();
+              toast("Marked as posted");
+            }
+          };
+          void run();
+        }}
+        open={sheet.kind === "handoff"}
       />
     </>
   );

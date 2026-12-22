@@ -22,6 +22,7 @@ export const PayloadSchema = Schema.Struct({
   parts: Schema.Array(Schema.Struct({ text: Text })).pipe(
     Schema.withDecodingDefault(Effect.succeed([])),
   ),
+  quoteUrl: Text,
   text: Text,
   /** A thread edit names its thread. */
   thread: orDefault(Schema.NullOr(Schema.String), null),
@@ -33,9 +34,12 @@ const EMPTY_PAYLOAD: Payload = {
   count: 10,
   images: [],
   parts: [],
+  quoteUrl: "",
   text: "",
   thread: null,
 };
+
+export const hasQuotePayload = (payload: Payload) => payload.quoteUrl.trim() !== "";
 const decodePayload = Schema.decodeUnknownOption(PayloadSchema);
 /** A payload the phone can read; one of another shape reads as empty. */
 const payloadOf = (payload: Schema.JsonObject) =>
@@ -82,6 +86,7 @@ export interface DetailTarget {
 // ---- words and groups ----
 
 const POST_LABELS = new Map([
+  ["awaiting_owner", "Waiting for you to post the quote in X"],
   ["claimed", "Posting…"],
   ["done", "Posted"],
   ["failed", "Failed"],
@@ -185,6 +190,9 @@ export type RowAction = "cancel" | "retry" | "stop" | "undo" | "view" | null;
 
 export const rowAction = (row: ActivityRow): RowAction => {
   const post = isPostKind(row.kind);
+  if (post && row.status === "awaiting_owner") {
+    return "view";
+  }
   if (post && IN_FLIGHT.has(row.status)) {
     return row.url === null ? "undo" : "stop";
   }
@@ -201,7 +209,13 @@ export const rowAction = (row: ActivityRow): RowAction => {
 export const mayBeOnX = (row: ActivityRow) => /Check X/iu.test(row.result ?? "");
 
 export interface ActivityGroup {
-  readonly name: "Done" | "In progress" | "Needs attention" | "Scheduled" | "Waiting";
+  readonly name:
+    | "Done"
+    | "In progress"
+    | "Needs attention"
+    | "Scheduled"
+    | "Waiting"
+    | "Waiting for you";
   readonly rows: readonly ActivityRow[];
   /** Scheduled posts can be dragged into a new order (the times stay, the posts move). */
   readonly sortable: boolean;
@@ -240,14 +254,24 @@ const tabOf = (
  */
 export const activityTabs = (rows: readonly ActivityRow[]): readonly ActivityTab[] => {
   const failed = rows.filter((row) => row.status === "failed");
+  const awaitingOwner = rows.filter((row) => row.status === "awaiting_owner");
   const scheduled = rows.filter(isLater).toSorted(byRunAt);
   const waiting = rows.filter((row) => row.status === "queued" && !isLater(row));
   const inProgress = rows.filter(
-    (row) => row.status !== "queued" && row.status !== "failed" && !FINISHED.has(row.status),
+    (row) =>
+      row.status !== "queued" &&
+      row.status !== "failed" &&
+      row.status !== "awaiting_owner" &&
+      !FINISHED.has(row.status),
   );
   const done = rows.filter((row) => FINISHED.has(row.status));
   return [
     tabOf("pending", "Pending", [
+      {
+        name: "Waiting for you",
+        rows: awaitingOwner.slice(0, 50),
+        sortable: false,
+      },
       { name: "Needs attention", rows: failed.slice(0, 50), sortable: false },
       { name: "Scheduled", rows: scheduled.slice(0, 50), sortable: scheduled.length > 1 },
       { name: "Waiting", rows: waiting.slice(0, 50), sortable: false },
@@ -261,6 +285,7 @@ export const activityTabs = (rows: readonly ActivityRow[]): readonly ActivityTab
 
 /** Where a card is now, in words. */
 const WHERE = new Map([
+  ["awaiting_owner", "Waiting for you in X"],
   ["edit", "Out for regeneration"],
   ["failed", "Failed"],
   ["pass", "Skipped"],

@@ -204,7 +204,15 @@ export const feedCards = Effect.gen(function* () {
   ];
 });
 
-const OPEN_STATUSES = ["queued", "claimed", "sent", "working", "posting", "failed"];
+const OPEN_STATUSES = [
+  "awaiting_owner",
+  "queued",
+  "claimed",
+  "sent",
+  "working",
+  "posting",
+  "failed",
+];
 
 /** Status line data: open and failed requests, the agent's and the publisher's last check-in, and what is waiting. */
 export const statusInfo = Effect.gen(function* () {

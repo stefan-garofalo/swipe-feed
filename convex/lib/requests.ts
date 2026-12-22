@@ -41,14 +41,39 @@ import type { Json, JsonObject } from "./json";
 import { pendingCardOf } from "./changeplan";
 import { pickedTime } from "./schedule/when";
 import type { WhenMode } from "./schedule/when";
+import { quoteUrl } from "./text";
 
 export const IN_FLIGHT: readonly string[] = ["queued", "claimed", "posting"];
 export const OPEN_AGENT: readonly string[] = ["queued", "sent", "claimed", "working"];
+/** Queue visibility includes owner hand-offs (not publishable; never auto-retried). */
+export const QUEUE_STATUSES: readonly string[] = [...IN_FLIGHT, "awaiting_owner"];
 export const isPostKind = (kind: string) => kind === "post" || kind === "thread";
 
 /** A request's stored payload as a JSON object (`{}` when it is missing or not an object). */
 export const payloadOf = (request: Pick<Req, "payload"> | null | undefined) =>
   recordOf(jsonOf(request?.payload));
+
+/** Hex SHA-256 prefix matching the publisher ledger (`captionHash` in run.ts). */
+const captionHashOf = (caption: string) =>
+  Effect.map(
+    Effect.promise(async () => {
+      const bytes = new Uint8Array(
+        await crypto.subtle.digest(
+          "SHA-256",
+          new TextEncoder().encode(
+            caption.replaceAll(/\s+/gu, " ").trim().slice(0, 200).toLowerCase(),
+          ),
+        ),
+      );
+      return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0"))
+        .join("")
+        .slice(0, 24);
+    }),
+    (hash) => hash,
+  );
+
+/** True when the request payload still carries a quote link. */
+const hasQuote = (request: Req) => filled(stringOrNull(payloadOf(request).quoteUrl));
 
 interface NewRequest {
   readonly idempotencyKey?: string | null;
@@ -160,7 +185,7 @@ export const cancelRequest = Effect.fn("Requests.cancel")(function* (id: string)
   const isPost = isPostKind(request.kind);
   const inFlight = IN_FLIGHT.includes(request.status);
   const cancellable = isPost
-    ? inFlight || request.status === "failed"
+    ? inFlight || request.status === "failed" || request.status === "awaiting_owner"
     : request.status === "queued";
   if (!cancellable) {
     return yield* refuse(request.status === "posted" ? "already posted" : "already started", 409);
@@ -209,9 +234,42 @@ export const reschedule = Effect.fn("Requests.reschedule")(function* (
   };
 });
 
+/** Move a failed (or already waiting) quote post into awaiting_owner without calling X. */
+const handOffFailed = Effect.fn("Requests.handOffFailed")(function* (request: Req) {
+  if (request.kind !== "post" || !hasQuote(request)) {
+    return yield* refuse("only quote posts can be handed off", 409);
+  }
+  if (request.status !== "failed" && request.status !== "awaiting_owner") {
+    return yield* refuse("only failed or waiting quote posts can be handed off", 409);
+  }
+  const at = yield* now;
+  const result = "Waiting for you to post the quote in X";
+  yield* write((ctx) =>
+    ctx.db.patch(request._id, {
+      lockToken: null,
+      result,
+      status: "awaiting_owner",
+      updatedAt: at,
+    }),
+  );
+  yield* patchDecisionsForRequest(request.id, { error: null, status: "awaiting_owner" }, [
+    "posted",
+  ]);
+  const item = filled(request.itemId) ? yield* itemDoc(request.itemId) : null;
+  if (item !== null) {
+    // emit needs appUrl — callers that need the webhook pass through requestAction with cfg
+  }
+  return { handedOff: true as const, ok: true as const };
+});
+
+
 export const retryRequest = Effect.fn("Requests.retry")(function* (request: Req) {
   if (request.status !== "failed") {
     return yield* refuse("only failed requests can be retried", 409);
+  }
+  // A failed quote post must not go back through the X API: hand it to the owner instead.
+  if (request.kind === "post" && hasQuote(request)) {
+    return yield* handOffFailed(request);
   }
   const at = yield* now;
   yield* write((ctx) =>
@@ -239,6 +297,114 @@ export const retryRequest = Effect.fn("Requests.retry")(function* (request: Req)
   return { ok: true as const };
 });
 
+/**
+ * Owner marked the quote as posted in X (optional status URL). Never calls the X API.
+ * Records an xPosts ledger row so the same caption is not auto-posted later.
+ */
+const markPosted = Effect.fn("Requests.markPosted")(function* (
+  request: Req,
+  tweetUrlRaw: Json | undefined,
+  appUrl: string,
+) {
+  if (request.status !== "awaiting_owner" || request.kind !== "post") {
+    return yield* refuse("only waiting quote posts can be marked posted", 409);
+  }
+  const link =
+    tweetUrlRaw === undefined || tweetUrlRaw === null || textOf(tweetUrlRaw).trim() === ""
+      ? null
+      : quoteUrl(tweetUrlRaw);
+  if (
+    tweetUrlRaw !== undefined &&
+    tweetUrlRaw !== null &&
+    textOf(tweetUrlRaw).trim() !== "" &&
+    link === null
+  ) {
+    return yield* refuse("the X link must be a post link", 400);
+  }
+  const tweetId = link?.match(/\/status\/(?<id>\d{1,20})/u)?.groups?.id ?? `owner-${request.id}`;
+  const caption = textOf(payloadOf(request).caption).trim();
+  const hash = yield* captionHashOf(caption === "" ? request.id : caption);
+  const at = yield* now;
+  const ledgerId = yield* newId;
+  const existing = yield* xPostsFor(request.id);
+  if (!existing.some((row) => row.partIndex === 0)) {
+    yield* write((ctx) =>
+      ctx.db.insert("xPosts", {
+        captionHash: hash,
+        createdAt: at,
+        dry: false,
+        error: null,
+        id: ledgerId,
+        num: null,
+        partIndex: 0,
+        requestId: request.id,
+        status: "posted",
+        tweetId,
+        updatedAt: at,
+        url: link,
+      }),
+    );
+  }
+  yield* write((ctx) =>
+    ctx.db.patch(request._id, {
+      lockToken: null,
+      postedAt: at,
+      result: "posted by you in X",
+      status: "posted",
+      updatedAt: at,
+      xTweetId: tweetId,
+    }),
+  );
+  yield* patchDecisionsForRequest(request.id, {
+    error: null,
+    status: "posted",
+    tweetUrl: link,
+    xTweetId: tweetId,
+  });
+  const item = filled(request.itemId) ? yield* itemDoc(request.itemId) : null;
+  if (item !== null) {
+    yield* emit(
+      "piece_posted",
+      pieceOf(item),
+      { requestId: request.id, status: "posted", url: link },
+      appUrl,
+    );
+  }
+  return { ok: true as const, tweetUrl: link };
+});
+
+/**
+ * Drop the quote and queue an ordinary auto post. The only path that may later send this request through the X API.
+ */
+const dropQuote = Effect.fn("Requests.dropQuote")(function* (request: Req) {
+  if (request.status !== "awaiting_owner" || request.kind !== "post") {
+    return yield* refuse("only waiting quote posts can drop the quote", 409);
+  }
+  const previous = payloadOf(request);
+  const payload: JsonObject = Object.fromEntries(
+    Object.entries(previous).filter(([key]) => key !== "quoteUrl"),
+  );
+  const at = yield* now;
+  yield* write((ctx) =>
+    ctx.db.patch(request._id, {
+      lockToken: null,
+      payload,
+      result: null,
+      runAt: at,
+      status: "queued",
+      updatedAt: at,
+    }),
+  );
+  if (filled(request.itemId)) {
+    const item = yield* itemDoc(request.itemId);
+    if (item !== null) {
+      yield* write((ctx) => ctx.db.patch(item._id, { quote: null, updatedAt: at }));
+    }
+  }
+  yield* patchDecisionsForRequest(request.id, { error: null, status: "queued" }, ["posted"]);
+  return { dropped: true as const, ok: true as const };
+});
+
 /** The owner undid a decision the agent already heard about: tell it, so it can drop the earlier event. */
 export const emitUndone = Effect.fn("Requests.emitUndone")(function* (
   itemId: string | null | undefined,
@@ -251,7 +417,7 @@ export const emitUndone = Effect.fn("Requests.emitUndone")(function* (
   }
 });
 
-/** The Activity sheet's actions on one request: cancel, retry, or reschedule a waiting post. */
+/** The Activity sheet's actions on one request: cancel, retry, handoff, mark posted, drop quote, or reschedule. */
 export const requestAction = Effect.fn("Requests.action")(function* (
   name: string,
   id: string,
@@ -271,7 +437,38 @@ export const requestAction = Effect.fn("Requests.action")(function* (
     return yield* refuse("unknown request", 404);
   }
   if (name === "retry") {
-    return yield* retryRequest(row);
+    const result = yield* retryRequest(row);
+    if ("handedOff" in result && result.handedOff) {
+      const item = filled(row.itemId) ? yield* itemDoc(row.itemId) : null;
+      if (item !== null) {
+        yield* emit(
+          "quote_ready",
+          pieceOf(item),
+          { requestId: id, status: "awaiting_owner" },
+          cfg.appUrl,
+        );
+      }
+    }
+    return result;
+  }
+  if (name === "handoff") {
+    const result = yield* handOffFailed(row);
+    const item = filled(row.itemId) ? yield* itemDoc(row.itemId) : null;
+    if (item !== null) {
+      yield* emit(
+        "quote_ready",
+        pieceOf(item),
+        { requestId: id, status: "awaiting_owner" },
+        cfg.appUrl,
+      );
+    }
+    return result;
+  }
+  if (name === "mark_posted") {
+    return yield* markPosted(row, scheduleAt, cfg.appUrl);
+  }
+  if (name === "drop_quote") {
+    return yield* dropQuote(row);
   }
   if (name === "reschedule" && isPostKind(row.kind)) {
     return yield* reschedule(row, scheduleAt);

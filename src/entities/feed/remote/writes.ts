@@ -130,7 +130,9 @@ export const useFeedWrites = (): FeedWrites => {
           ),
         // Retry runs right away instead of waiting for the next cron tick.
         (reply) =>
-          action === "retry" ? { publish: true, requestId: id, runAt: null } : followUpOf(reply),
+          action === "retry" || action === "drop_quote"
+            ? { publish: true, requestId: id, runAt: null }
+            : followUpOf(reply),
       );
 
     return {

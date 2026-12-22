@@ -61,6 +61,18 @@ export const useActivityActions = (controls: FeedControls, { focus, skip }: Acti
       };
       void run();
     },
+    onHandoff: (id) => {
+      const run = async () => {
+        if (replyOf(await writes.requestAction("handoff", id)) !== null) {
+          setSheet({ kind: "handoff", requestId: id });
+          toast("Ready to post in X");
+        }
+      };
+      void run();
+    },
+    onOpenHandoff: (requestId) => {
+      setSheet({ kind: "handoff", requestId });
+    },
     onOpenInFeed: toFeed,
     onOpenThread: (thread) => {
       setSheet(threadSheet(thread));
@@ -111,6 +123,10 @@ export const useActivityActions = (controls: FeedControls, { focus, skip }: Acti
       void (action === "retry" ? retry(row.id) : cancel(row.id));
     },
     handleOpen: (row: ActivityRow) => {
+      if (row.status === "awaiting_owner") {
+        setSheet({ kind: "handoff", requestId: row.id });
+        return;
+      }
       setSheet({
         kind: "detail",
         target: detailTarget({ itemId: row.itemId, requestId: row.id, threadId: row.threadId }),

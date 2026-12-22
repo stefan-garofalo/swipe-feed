@@ -2,7 +2,7 @@
 
 A phone app for reviewing drafted posts for X, set up for [@stefangarofalo](https://x.com/stefangarofalo). An AI agent makes drafts, you swipe, and the server posts to X through the X API (OAuth 2.0) inside your hot hours. Everything updates live (Convex), and your agent hears about every decision through signed webhooks. No Mac, no browser automation.
 
-- **Swipe right:** post. **Schedule** (the default) picks the next free slot in 15:00–19:00 Europe/Rome, at least 2 h 30 min after any other post. **Pick time** takes any time; **Now** posts after a 30-second undo window. The caption box is editable, caption options show as chips, and an X post link makes it a quote post.
+- **Swipe right:** post. **Schedule** (the default) picks the next free slot in 15:00–19:00 Europe/Rome, at least 2 h 30 min after any other post. **Pick time** takes any time; **Now** posts after a 30-second undo window. The caption box is editable, caption options show as chips, and an X post link makes it a quote post. Quote posts cannot go out through the self-serve X API: at the scheduled time you get a push, open a hand-off sheet in the PWA, and post in the X app (then mark it posted, drop the quote to send automatically, or cancel).
 - **Swipe left:** skip, with an optional reason for your agent (`open` until it settles it). Skipped drafts can be restored.
 - **Swipe up:** later.
 - **Pencil:** send the card back for regeneration with your guidance (and reference images if you like). The card stays in the feed with a live status, **Sent to your agent** → **In progress**, and comes back to the top tagged Updated when the revision lands.
@@ -88,7 +88,7 @@ Your X API plan must allow posting and media upload. The client ([src/server/int
 | Authorize                          | `https://x.com/i/oauth2/authorize` (PKCE S256)                                                                            |
 | Tokens                             | `POST /2/oauth2/token` (code exchange and refresh, HTTP Basic client auth), `POST /2/oauth2/revoke`                       |
 | Who connected                      | `GET /2/users/me`                                                                                                         |
-| Post, quote, reply                 | `POST /2/tweets` with `text`, `media.media_ids`, `quote_tweet_id`, `reply.in_reply_to_tweet_id`                           |
+| Post, reply                        | `POST /2/tweets` with `text`, `media.media_ids`, `reply.in_reply_to_tweet_id` (quote posts hand off to the owner; see above) |
 | Media upload (images, GIFs, video) | `POST /2/media/upload/initialize`, `POST /2/media/upload/{id}/append` (4 MB chunks), `POST /2/media/upload/{id}/finalize` |
 | Video processing                   | `GET /2/media/upload?command=STATUS&media_id=...`, polled until `succeeded`                                               |
 
@@ -179,7 +179,7 @@ Same over HTTP (`GET /api/agent/rejections?status=open|settled|all`, `POST /api/
 
 ## Agent webhooks
 
-Set `AGENT_WEBHOOK_SECRET` on Convex (and `AGENT_WEBHOOK_URL` if your agent is not the default CMO automation) and your agent is told the moment you act: `regeneration_requested`, `piece_rejected`, `piece_approved`, `piece_posted`, `decision_undone`. Each is a JSON POST signed Stripe-style: `X-Swipe-Feed-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>`, with `X-Swipe-Feed-Event` and `X-Swipe-Feed-Delivery` headers. Failed deliveries retry with backoff for about 2 h 45 min and stay visible at `GET /api/agent/webhooks`. Payloads, verification and retry rules: [docs/how-it-works.md](docs/how-it-works.md#agent-webhooks).
+Set `AGENT_WEBHOOK_SECRET` on Convex (and `AGENT_WEBHOOK_URL` if your agent is not the default CMO automation) and your agent is told the moment you act: `regeneration_requested`, `piece_rejected`, `piece_approved`, `piece_posted`, `quote_ready`, `decision_undone`. Each is a JSON POST signed Stripe-style: `X-Swipe-Feed-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>`, with `X-Swipe-Feed-Event` and `X-Swipe-Feed-Delivery` headers. Failed deliveries retry with backoff for about 2 h 45 min and stay visible at `GET /api/agent/webhooks`. Payloads, verification and retry rules: [docs/how-it-works.md](docs/how-it-works.md#agent-webhooks).
 
 ## Convex environment
 

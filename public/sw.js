@@ -75,7 +75,10 @@ const pathOf = (raw, origin) => {
     return "/";
   }
   const url = new URL(raw, origin);
-  return url.origin === origin && url.pathname !== "" ? url.pathname : "/";
+  if (url.origin !== origin) {
+    return "/";
+  }
+  return `${url.pathname}${url.search}${url.hash}`;
 };
 
 /**

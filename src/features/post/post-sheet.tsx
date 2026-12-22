@@ -129,9 +129,9 @@ const PostForm = ({
   }, [loadSlot, request.caption]);
 
   const text = caption.trim();
-  const length = xLength(text);
   const trimmedLink = link.trim();
   const linkOk = trimmedLink === "" || quoteUrl(trimmedLink) !== null;
+  const length = xLength(text) + (linkOk && trimmedLink !== "" ? 24 : 0);
   const options = captionOptions(card.alts, card.caption);
   const notes = [card.numbers, card.source === "" ? "" : `Source: ${card.source}`]
     .filter((line) => line !== "")

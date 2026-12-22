@@ -7,6 +7,7 @@ export type FeedSheet =
   | { readonly kind: "activity" }
   | { readonly kind: "batch"; readonly key: string }
   | { readonly kind: "detail"; readonly target: DetailTarget }
+  | { readonly kind: "handoff"; readonly requestId: string }
   | { readonly card: Card; readonly key: string; readonly kind: "make-thread" }
   | { readonly kind: "none" }
   | { readonly caption: string; readonly card: Card; readonly key: string; readonly kind: "post" }

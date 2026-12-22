@@ -30,7 +30,13 @@ export interface ThreadPostInput {
 /** Post now, the next hot-hours slot ("auto"), or a picked time ("at"). */
 export type When = "at" | "auto" | "now";
 
-export type RequestAction = "cancel" | "reschedule" | "retry";
+export type RequestAction =
+  | "cancel"
+  | "drop_quote"
+  | "handoff"
+  | "mark_posted"
+  | "reschedule"
+  | "retry";
 
 export type Write = Promise<Outcome<WriteReply>>;
 

@@ -2,6 +2,7 @@
 
 /** How one request's publish attempt ended. */
 export type Outcome =
+  | "awaiting_owner"
   | "busy"
   | "canceled"
   | "failed"

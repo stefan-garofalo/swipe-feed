@@ -13,6 +13,7 @@ import {
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { Card, Detail, DetailItem } from "@/entities/feed";
+import { hasQuotePayload } from "@/entities/feed";
 import { fromLocalInput, nextHourInput } from "@/modules/time";
 import { Button } from "@/ui/button";
 import { Field, FieldLabel } from "@/ui/field";
@@ -22,6 +23,9 @@ import { Spinner } from "@/ui/spinner";
 export interface DetailHandlers {
   readonly onCancelRegen: (card: Card) => void;
   readonly onCancelRequest: (requestId: string) => void;
+  /** Failed quote post → awaiting_owner, then open the hand-off sheet. */
+  readonly onHandoff: (requestId: string) => void;
+  readonly onOpenHandoff: (requestId: string) => void;
   readonly onOpenInFeed: (card: Card) => void;
   readonly onOpenThread: (thread: Card) => void;
   readonly onPost: (card: Card) => void;
@@ -165,13 +169,39 @@ const itemActions = (
 ) => {
   const { request } = detail;
   const { where } = item;
+  const quoteWaiting = where === "awaiting_owner" && request !== null;
+  const failedQuote = where === "failed" && request !== null && hasQuotePayload(request.payload);
   return (
     <>
       {(where === "queue" || where === "edit") && draftActions(item, guidance, handlers)}
       {(where === "scheduled" || where === "queued") && request !== null && (
         <Reschedule handlers={handlers} requestId={request.id} />
       )}
-      {where === "failed" && request !== null && (
+      {quoteWaiting && (
+        <Action
+          onPress={() => {
+            handlers.onOpenHandoff(request.id);
+          }}
+          testId="detail-open-handoff"
+          variant="default"
+        >
+          <CheckIcon data-icon="inline-start" />
+          Post the quote in X
+        </Action>
+      )}
+      {failedQuote && (
+        <Action
+          onPress={() => {
+            handlers.onHandoff(request.id);
+          }}
+          testId="detail-handoff"
+          variant="default"
+        >
+          <CheckIcon data-icon="inline-start" />
+          Hand off to post in X
+        </Action>
+      )}
+      {where === "failed" && request !== null && !failedQuote && (
         <Action
           onPress={() => {
             handlers.onRetry(request.id);
@@ -183,7 +213,10 @@ const itemActions = (
           Retry
         </Action>
       )}
-      {(where === "scheduled" || where === "queued" || where === "failed") && (
+      {(where === "scheduled" ||
+        where === "queued" ||
+        where === "failed" ||
+        where === "awaiting_owner") && (
         <Action
           onPress={() => {
             handlers.onUndo(item);
