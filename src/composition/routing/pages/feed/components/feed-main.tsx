@@ -1,5 +1,5 @@
 "use client";
-// The middle of the screen: the swipe deck (or the desktop grid) and, after a skip, the bar asking why.
+// The middle of the screen: the swipe deck (or the desktop grid) and, after a skip, the full-screen reason sheet.
 import { toast } from "sonner";
 import { CardDialog, CardGrid, Deck } from "@/features/deck";
 import { RejectBar } from "@/features/skipped";

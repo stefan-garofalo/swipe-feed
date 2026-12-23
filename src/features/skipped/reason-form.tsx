@@ -1,7 +1,8 @@
 "use client";
-// An optional reason for a skip: what was off about the idea, the visual or the caption. It stays open until the agent
-// settles it. Action presses use pointerdown preventDefault so iOS does not blur the field (and drop the keyboard)
-// before the tap lands — otherwise Save moves with the bar and the first press is swallowed.
+// An optional reason for a skip (Skipped list add/edit): what was off about the idea, the visual or the caption. It
+// stays open until the agent settles it. Action presses use pointerdown preventDefault so iOS does not blur the field
+// (and drop the keyboard) before the tap lands — otherwise Save moves and the first press is swallowed. The post-skip
+// sheet is `reject-bar.tsx` (full-screen, top actions).
 import { useState } from "react";
 import type { PointerEvent } from "react";
 import { Button } from "@/ui/button";

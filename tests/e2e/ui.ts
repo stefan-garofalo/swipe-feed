@@ -381,18 +381,25 @@ const phoneDrawerDismiss = async (page: Page, cdp: CDPSession) => {
   );
 };
 
-/** iOS keeps the layout viewport tall and shrinks only visualViewport; lift the reject bar into that band. */
-const simulateKeyboard = async (page: Page, inset: number) => {
-  await page.evaluate((keyboard) => {
-    const visual = window.visualViewport;
-    if (visual === null) {
-      return;
-    }
-    const height = Math.max(0, window.innerHeight - keyboard);
-    Object.defineProperty(visual, "height", { configurable: true, get: () => height });
-    Object.defineProperty(visual, "offsetTop", { configurable: true, get: () => 0 });
-    visual.dispatchEvent(new Event("resize"));
-  }, inset);
+/**
+ * iOS keeps the layout viewport tall and shrinks only visualViewport. Real phones also shift
+ * `offsetTop` when focusing a field — pass both so the sheet pins with top+height (not bottom+inset).
+ */
+const simulateKeyboard = async (page: Page, inset: number, offsetTop = 0) => {
+  await page.evaluate(
+    ({ keyboard, offset }) => {
+      const visual = window.visualViewport;
+      if (visual === null) {
+        return;
+      }
+      const height = Math.max(0, window.innerHeight - keyboard - offset);
+      Object.defineProperty(visual, "height", { configurable: true, get: () => height });
+      Object.defineProperty(visual, "offsetTop", { configurable: true, get: () => offset });
+      visual.dispatchEvent(new Event("resize"));
+      visual.dispatchEvent(new Event("scroll"));
+    },
+    { keyboard: inset, offset: offsetTop },
+  );
 };
 
 const rejectBarInVisualViewport = (page: Page) =>
@@ -411,17 +418,24 @@ const rejectBarInVisualViewport = (page: Page) =>
     const barBox = bar.getBoundingClientRect();
     const saveBox = save.getBoundingClientRect();
     const notNowBox = notNow.getBoundingClientRect();
-    // 2px fudge for subpixel / ring; actions must be tappable above the keyboard.
+    // 2px fudge for subpixel / ring; sheet must fill the visible band; actions stay tappable.
     const within = (rect: DOMRect) =>
       rect.top >= visibleTop - 2 && rect.bottom <= visibleBottom + 2;
+    const fills =
+      Math.abs(barBox.top - visibleTop) <= 2 && Math.abs(barBox.bottom - visibleBottom) <= 2;
     return {
       barBottom: barBox.bottom,
+      barHeight: Math.round(barBox.height),
       barTop: barBox.top,
+      fills,
       inset: Math.round(window.innerHeight - visual.height - visual.offsetTop),
-      maxHeight: bar.style.maxHeight,
-      ok: within(saveBox) && within(notNowBox) && barBox.bottom <= visibleBottom + 2,
+      offsetTop: visual.offsetTop,
+      ok: fills && within(saveBox) && within(notNowBox),
       saveBottom: saveBox.bottom,
+      styleHeight: bar.style.height,
+      styleTop: bar.style.top,
       visibleBottom,
+      visibleHeight: Math.round(visual.height),
     };
   });
 
@@ -429,37 +443,48 @@ const phoneSkipAndReason = async (page: Page, cdp: CDPSession) => {
   const skippedId = await frontId(page);
   await touchDrag(cdp, front(page), -260, 0, 0.8);
   report(await appears(toast(page, "Skipped")), "a touch swipe left skips");
-  report(await appears(page.getByTestId("reject-bar")), "the reason bar asks why");
+  report(await appears(page.getByTestId("reject-bar")), "the reason sheet asks why");
   await shot(page, "phone-reject-bar");
   await page.getByTestId("reject-bar-input").fill("The hook is too abstract");
-  // ~280px keyboard on a short phone: layout viewport stays tall (iOS), visual viewport shrinks.
-  await simulateKeyboard(page, 280);
+  // ~280px keyboard + iOS visualViewport.offsetTop shift: pin with top+height, not bottom+inset.
+  await simulateKeyboard(page, 280, 40);
   report(
     await succeeds(
       page.waitForFunction(
         () => {
           const bar = document.querySelector<HTMLElement>("[data-testid=reject-bar]");
-          return bar !== null && bar.style.bottom === "288px";
+          const visual = window.visualViewport;
+          if (bar === null || visual === null) {
+            return false;
+          }
+          return (
+            bar.style.top === `${visual.offsetTop}px` &&
+            bar.style.height === `${Math.round(visual.height)}px` &&
+            bar.style.bottom === ""
+          );
         },
         undefined,
         { timeout: 3000 },
       ),
     ),
-    "reject bar lifts by the simulated keyboard inset",
+    "reject sheet pins to the visual viewport (top + height, no bottom inset)",
   );
   await page.waitForTimeout(100);
   const withKeyboard = await rejectBarInVisualViewport(page);
   report(
     withKeyboard.ok,
-    `reject bar (Save + Not now) stays above a simulated keyboard (${JSON.stringify(withKeyboard)})`,
+    `reject sheet fills the visible band; Save + Not now stay tappable (${JSON.stringify(withKeyboard)})`,
   );
   // Paint the covered band so the shot shows what the keyboard would hide (visualViewport itself does not draw).
-  await page.evaluate((inset) => {
-    const veil = document.createElement("div");
-    veil.dataset.testid = "keyboard-veil";
-    veil.style.cssText = `position:fixed;left:0;right:0;bottom:0;height:${inset}px;background:#0a0a0a;z-index:30;pointer-events:none`;
-    document.body.append(veil);
-  }, 280);
+  await page.evaluate(
+    ({ inset, offset }) => {
+      const veil = document.createElement("div");
+      veil.dataset.testid = "keyboard-veil";
+      veil.style.cssText = `position:fixed;left:0;right:0;bottom:0;height:${inset + offset}px;background:#0a0a0a;z-index:60;pointer-events:none`;
+      document.body.append(veil);
+    },
+    { inset: 280, offset: 40 },
+  );
   await shot(page, "phone-reject-bar-keyboard");
   await page.evaluate(() => document.querySelector("[data-testid=keyboard-veil]")?.remove());
   await page.getByTestId("reject-bar-save").click();
@@ -783,7 +808,7 @@ const phoneThread = async (page: Page) => {
   );
 };
 
-/** 375×667 (iPhone SE-sized): only the reject-bar + keyboard path. */
+/** 375×667 (iPhone SE-sized): only the reject sheet + keyboard path (with offsetTop). */
 const phoneRejectBarSmall = async (browser: Browser) => {
   const { context, page } = await signedIn(
     browser,
@@ -791,36 +816,44 @@ const phoneRejectBarSmall = async (browser: Browser) => {
     false,
   );
   await page.getByTestId("action-skip").click();
-  report(await appears(page.getByTestId("reject-bar")), "375×667: the reason bar asks why");
+  report(await appears(page.getByTestId("reject-bar")), "375×667: the reason sheet asks why");
   await page
     .getByTestId("reject-bar-input")
     .fill("line one\nline two\nline three\ni dont get why this topic is important");
-  await simulateKeyboard(page, 280);
+  await simulateKeyboard(page, 280, 40);
   report(
     await succeeds(
       page.waitForFunction(
         () => {
           const bar = document.querySelector<HTMLElement>("[data-testid=reject-bar]");
-          return bar !== null && bar.style.bottom === "288px";
+          return (
+            bar !== null &&
+            bar.style.top === "40px" &&
+            bar.style.height === "347px" &&
+            bar.style.bottom === ""
+          );
         },
         undefined,
         { timeout: 3000 },
       ),
     ),
-    "375×667: reject bar lifts by the simulated keyboard inset",
+    "375×667: reject sheet pins to visual viewport with offsetTop",
   );
   await page.waitForTimeout(100);
   const withKeyboard = await rejectBarInVisualViewport(page);
   report(
     withKeyboard.ok,
-    `375×667: Save + Not now stay above the keyboard (${JSON.stringify(withKeyboard)})`,
+    `375×667: sheet fills the band; Save + Not now stay tappable (${JSON.stringify(withKeyboard)})`,
   );
-  await page.evaluate((inset) => {
-    const veil = document.createElement("div");
-    veil.dataset.testid = "keyboard-veil";
-    veil.style.cssText = `position:fixed;left:0;right:0;bottom:0;height:${inset}px;background:#0a0a0a;z-index:30;pointer-events:none`;
-    document.body.append(veil);
-  }, 280);
+  await page.evaluate(
+    ({ inset, offset }) => {
+      const veil = document.createElement("div");
+      veil.dataset.testid = "keyboard-veil";
+      veil.style.cssText = `position:fixed;left:0;right:0;bottom:0;height:${inset + offset}px;background:#0a0a0a;z-index:60;pointer-events:none`;
+      document.body.append(veil);
+    },
+    { inset: 280, offset: 40 },
+  );
   await shot(page, "phone-reject-bar-keyboard-375");
   await page.evaluate(() => document.querySelector("[data-testid=keyboard-veil]")?.remove());
   await page.getByTestId("reject-bar-save").click();
