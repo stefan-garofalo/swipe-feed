@@ -361,7 +361,6 @@ export const HandoffSheet = ({
         }
       }}
       open={open && ready !== null}
-      size="tall"
       testId="handoff-sheet"
       title="Quote post in X"
     >

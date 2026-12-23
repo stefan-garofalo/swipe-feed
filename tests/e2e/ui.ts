@@ -8,51 +8,23 @@
 //   node tests/e2e/ui.ts
 //
 // SHOTS=/some/dir saves a screenshot at each step.
-import * as Schema from "effect/Schema";
 import { chromium, devices } from "playwright-core";
+import {
+  agent,
+  appears,
+  BASE,
+  finish,
+  PASSCODE,
+  report,
+  shot,
+  simulateKeyboard,
+  succeeds,
+} from "./support.ts";
 import type { Browser, BrowserContextOptions, CDPSession, Locator, Page } from "playwright-core";
 
-const BASE = (process.env.BASE_URL ?? "http://localhost:3000").replace(/\/$/u, "");
-const PASSCODE = process.env.OWNER_PASSCODE ?? "";
-const AGENT_TOKEN = process.env.AGENT_TOKEN ?? "";
-const SHOTS = process.env.SHOTS ?? "";
 const RUN = Date.now().toString(36);
 
-let failed = 0;
-const report = (passed: boolean, message: string) => {
-  process.stdout.write(`${passed ? "  ok   " : "  FAIL "}${message}\n`);
-  if (!passed) {
-    failed += 1;
-  }
-};
-
-// ---- the agent's side, over its HTTP API ----
-
-const AgentReplySchema = Schema.Struct({
-  added: Schema.optional(Schema.Finite),
-  rejections: Schema.optional(
-    Schema.Array(Schema.Struct({ id: Schema.String, reason: Schema.String })),
-  ),
-  requests: Schema.optional(
-    Schema.Array(
-      Schema.Struct({
-        id: Schema.String,
-        kind: Schema.String,
-        payload: Schema.Struct({ text: Schema.optional(Schema.String) }),
-      }),
-    ),
-  ),
-});
-const decodeReply = Schema.decodeUnknownSync(AgentReplySchema);
-
-const agent = async (path: string, body?: Schema.JsonObject) => {
-  const response = await fetch(`${BASE}${path}`, {
-    body: body === undefined ? undefined : JSON.stringify(body),
-    headers: { authorization: `Bearer ${AGENT_TOKEN}`, "content-type": "application/json" },
-    method: body === undefined ? "GET" : "POST",
-  });
-  return decodeReply(await response.json());
-};
+// ---- the drafts it seeds ----
 
 interface DraftFields {
   readonly alts?: readonly string[];
@@ -90,26 +62,6 @@ const DRAFTS = [
 ];
 
 // ---- browser helpers ----
-
-const shot = async (page: Page, name: string) => {
-  if (SHOTS !== "") {
-    await page.screenshot({ path: `${SHOTS}/${name}.png` });
-  }
-};
-
-/** Whether a wait ended well (a timeout reads as false; the next report says what was missing). */
-const succeeds = async (task: Promise<unknown>) => {
-  try {
-    await task;
-    return true;
-  } catch {
-    return false;
-  }
-};
-
-/** Whether the locator shows up within the timeout. */
-const appears = async (locator: Locator, timeout = 8000) =>
-  await succeeds(locator.first().waitFor({ timeout }));
 
 const front = (page: Page) => page.getByTestId("card-front");
 const frontId = async (page: Page) => (await front(page).getAttribute("data-card-id")) ?? "";
@@ -381,27 +333,6 @@ const phoneDrawerDismiss = async (page: Page, cdp: CDPSession) => {
   );
 };
 
-/**
- * iOS keeps the layout viewport tall and shrinks only visualViewport. Real phones also shift
- * `offsetTop` when focusing a field — pass both so the sheet pins with top+height (not bottom+inset).
- */
-const simulateKeyboard = async (page: Page, inset: number, offsetTop = 0) => {
-  await page.evaluate(
-    ({ keyboard, offset }) => {
-      const visual = window.visualViewport;
-      if (visual === null) {
-        return;
-      }
-      const height = Math.max(0, window.innerHeight - keyboard - offset);
-      Object.defineProperty(visual, "height", { configurable: true, get: () => height });
-      Object.defineProperty(visual, "offsetTop", { configurable: true, get: () => offset });
-      visual.dispatchEvent(new Event("resize"));
-      visual.dispatchEvent(new Event("scroll"));
-    },
-    { keyboard: inset, offset: offsetTop },
-  );
-};
-
 const rejectBarInVisualViewport = (page: Page) =>
   page.evaluate(() => {
     const visual = window.visualViewport;
@@ -654,7 +585,20 @@ const phoneRegeneration = async (page: Page) => {
   const revised = DRAFTS.find((item) => item.id === target);
   await agent("/api/agent/items", {
     items: [
-      { ...revised, caption: "Queues, workflows, actors: the trade-off matrix.", version: 2 },
+      {
+        ...revised,
+        caption: "Queues, workflows, actors: the trade-off matrix.",
+        changePlan: {
+          ...Object.fromEntries(
+            ["aspect", "image", "kind", "numbers", "quote", "source", "thumb", "title"].map(
+              (part) => [part, { action: "keep", reason: "not mentioned" }],
+            ),
+          ),
+          alts: [],
+          caption: { action: "rewrite", reason: "asked for a trade-off matrix" },
+        },
+        version: 2,
+      },
     ],
   });
   report(
@@ -933,6 +877,8 @@ const desktop = async (browser: Browser) => {
     ),
     "← skips the hovered tile",
   );
+  // The reason dialog covers the window until it is answered.
+  await page.getByTestId("reject-bar").getByRole("button", { name: "Not now" }).click();
   await shot(page, "desktop-grid");
   await tiles.nth(0).getByRole("button", { name: "Open this card" }).click();
   const dialog = page.getByTestId("card-dialog");
@@ -972,5 +918,4 @@ await phoneRejectBarSmall(browser);
 await phone(browser);
 await desktop(browser);
 await browser.close();
-process.stdout.write(failed > 0 ? `${failed} failed\n` : "all passed\n");
-process.exitCode = failed > 0 ? 1 : 0;
+finish();

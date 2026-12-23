@@ -21,7 +21,7 @@ export const DeckSkeleton = () => (
 export const LoadingShell = () => (
   <div
     aria-busy="true"
-    className="fixed inset-0 flex h-[var(--app-h,100dvh)] flex-col bg-background"
+    className="fixed inset-0 flex h-dvh flex-col bg-background"
     data-testid="app-shell"
   >
     <div className="mx-auto flex size-full max-w-xl flex-col">

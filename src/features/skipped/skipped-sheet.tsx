@@ -215,7 +215,6 @@ const SkippedList = ({
         }
       }}
       open={open}
-      size="tall"
       testId="skipped-sheet"
       title="Skipped"
     >

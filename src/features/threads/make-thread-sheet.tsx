@@ -88,7 +88,6 @@ const MakeThreadForm = ({
         }
       }}
       open={open}
-      size="tall"
       testId="make-thread-sheet"
       title="Make a thread"
     >
