@@ -83,14 +83,14 @@ On iPhone, if the home-screen app finishes the X sign-in in Safari, that's fine:
 
 Your X API plan must allow posting and media upload. The client ([src/server/integrations/x/client.ts](src/server/integrations/x/client.ts)) uses only v2 endpoints with `Authorization: Bearer <user access token>`:
 
-| What                               | Endpoint                                                                                                                  |
-| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| Authorize                          | `https://x.com/i/oauth2/authorize` (PKCE S256)                                                                            |
-| Tokens                             | `POST /2/oauth2/token` (code exchange and refresh, HTTP Basic client auth), `POST /2/oauth2/revoke`                       |
-| Who connected                      | `GET /2/users/me`                                                                                                         |
+| What                               | Endpoint                                                                                                                     |
+| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| Authorize                          | `https://x.com/i/oauth2/authorize` (PKCE S256)                                                                               |
+| Tokens                             | `POST /2/oauth2/token` (code exchange and refresh, HTTP Basic client auth), `POST /2/oauth2/revoke`                          |
+| Who connected                      | `GET /2/users/me`                                                                                                            |
 | Post, reply                        | `POST /2/tweets` with `text`, `media.media_ids`, `reply.in_reply_to_tweet_id` (quote posts hand off to the owner; see above) |
-| Media upload (images, GIFs, video) | `POST /2/media/upload/initialize`, `POST /2/media/upload/{id}/append` (4 MB chunks), `POST /2/media/upload/{id}/finalize` |
-| Video processing                   | `GET /2/media/upload?command=STATUS&media_id=...`, polled until `succeeded`                                               |
+| Media upload (images, GIFs, video) | `POST /2/media/upload/initialize`, `POST /2/media/upload/{id}/append` (4 MB chunks), `POST /2/media/upload/{id}/finalize`    |
+| Video processing                   | `GET /2/media/upload?command=STATUS&media_id=...`, polled until `succeeded`                                                  |
 
 ### Never posting twice
 
@@ -185,12 +185,12 @@ Set `AGENT_WEBHOOK_SECRET` on Convex (and `AGENT_WEBHOOK_URL` if your agent is n
 
 Set these on the Convex deployment (dashboard > Settings > Environment Variables, or `npx convex env set NAME value`; add `--prod` for production):
 
-| Name                   | Value                                                                                                                                                                                  |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CONVEX_SERVER_SECRET` | The same value as in Vercel: 32+ random characters (`openssl rand -hex 32`). Every function the server calls checks it; the phone's view and owner tokens are signed with it.          |
+| Name                   | Value                                                                                                                                                                                                                                 |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CONVEX_SERVER_SECRET` | The same value as in Vercel: 32+ random characters (`openssl rand -hex 32`). Every function the server calls checks it; the phone's view and owner tokens are signed with it.                                                         |
 | `APP_URL`              | Public origin of the app (no trailing slash), e.g. `https://your-app.vercel.app`. Used by the Convex publish cron to call `/api/cron/publish`. Optional if the phone has approved once (origin is stored) or `SWIPE_FEED_URL` is set. |
-| `AGENT_WEBHOOK_URL`    | Where your agent receives events. Defaults to the CMO agent's automation, `https://api2.cursor.sh/automations/webhook/1f9929fd-04dc-59cc-917a-3786b139cbe4`; set it to send elsewhere. |
-| `AGENT_WEBHOOK_SECRET` | The shared secret your agent uses to check `X-Swipe-Feed-Signature`. Unset: nothing is sent (deliveries are recorded as `skipped`), because webhooks are never sent unsigned.          |
+| `AGENT_WEBHOOK_URL`    | Where your agent receives events. Defaults to the CMO agent's automation, `https://api2.cursor.sh/automations/webhook/1f9929fd-04dc-59cc-917a-3786b139cbe4`; set it to send elsewhere.                                                |
+| `AGENT_WEBHOOK_SECRET` | The shared secret your agent uses to check `X-Swipe-Feed-Signature`. Unset: nothing is sent (deliveries are recorded as `skipped`), because webhooks are never sent unsigned.                                                         |
 
 Vercel needs `CONVEX_DEPLOY_KEY` (build), and gets `NEXT_PUBLIC_CONVEX_URL` from the build; set `CONVEX_SERVER_SECRET` there too.
 
@@ -234,6 +234,8 @@ The tests cover the hot-hours scheduler (including DST), the OAuth 2.0 flow (PKC
 X_DRY_RUN=true POST_NOW_HOLD_SECONDS=2 npm run dev
 BASE_URL=http://localhost:3000 OWNER_PASSCODE=... AGENT_TOKEN=... CHROMIUM=/path/to/chrome-headless-shell node tests/e2e/ui.ts
 ```
+
+[tests/e2e/sheets.ts](tests/e2e/sheets.ts) takes the same variables and measures every phone sheet at iPhone sizes in WebKit and Chromium, with the keyboard closed and open: the sheet fills the visible area and its field and main button are whole and tappable. It needs Playwright's WebKit once (`npx playwright-core install webkit`).
 
 ## Analytics
 

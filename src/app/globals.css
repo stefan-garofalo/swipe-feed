@@ -177,12 +177,6 @@
   }
 }
 
-/* iOS home-screen app with a short layout viewport: the shell takes the screen height (--app-h, set by the full-screen
-   guard), and bottom drawers follow it down to the home indicator. */
-:root[data-full-height] [data-vaul-drawer-direction="bottom"] {
-  bottom: calc(100% - var(--app-h));
-}
-
 /* Reduced motion: no travel and no springs; state changes are instant (fades stay short). */
 @media (prefers-reduced-motion: reduce) {
   *,

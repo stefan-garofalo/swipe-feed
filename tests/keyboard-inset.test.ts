@@ -48,20 +48,26 @@ describe(keyboardFrameOf, () => {
 });
 
 describe(visualViewportPinStyle, () => {
-  it("pins with top + height only (no bottom/inset padding)", () => {
-    expect(visualViewportPinStyle({ offsetTop: 40, visibleHeight: 347 })).toStrictEqual({
-      height: 347,
-      left: 0,
-      position: "fixed",
-      right: 0,
-      top: 40,
-    });
+  it("pins with top + height above the keyboard and still clears the status bar", () => {
+    expect(visualViewportPinStyle({ inset: 280, offsetTop: 40, visibleHeight: 347 })).toStrictEqual(
+      {
+        height: 347,
+        left: 0,
+        paddingBottom: 0,
+        paddingTop: "env(safe-area-inset-top, 0px)",
+        position: "fixed",
+        right: 0,
+        top: 40,
+      },
+    );
   });
 
   it("falls back to 100dvh before the first client snapshot", () => {
-    expect(visualViewportPinStyle({ offsetTop: 0, visibleHeight: 0 })).toStrictEqual({
+    expect(visualViewportPinStyle({ inset: 0, offsetTop: 0, visibleHeight: 0 })).toStrictEqual({
       height: "100dvh",
       left: 0,
+      paddingBottom: "env(safe-area-inset-bottom, 0px)",
+      paddingTop: "env(safe-area-inset-top, 0px)",
       position: "fixed",
       right: 0,
       top: 0,

@@ -1,12 +1,16 @@
 "use client";
-// One overlay that is a bottom drawer on phones (vaul: drag down to dismiss, springy, keeps the focused input above the
-// keyboard) and a side sheet on wide screens. The header holds the title and an optional action; the body scrolls on
-// its own without chaining to the page; the footer sits above the home indicator. Cap the drawer to the visual
-// viewport so regenerate / batch sheets cannot paint a black band above the iOS keyboard.
-import type { ReactNode } from "react";
-import { useKeyboardFrame, useWide } from "@/modules/device";
+// One overlay that is a full-screen sheet on phones (vaul: slides up, drag down to dismiss) and a side sheet on wide
+// screens. The header holds the title and an optional action; the body scrolls on its own without chaining to the
+// page. On phones the sheet is pinned to the visible band, so the footer sits above the home indicator or the
+// keyboard, and it has the page's own background, so a strip iOS leaves unpainted under the page does not show.
+import { XIcon } from "lucide-react";
+import { useEffect, useRef } from "react";
+import type { PointerEvent, ReactNode } from "react";
+import { useKeyboardFrame, useWide, visualViewportPinStyle } from "@/modules/device";
+import { Button } from "@/ui/button";
 import {
   Drawer,
+  DrawerClose,
   DrawerContent,
   DrawerDescription,
   DrawerFooter,
@@ -22,7 +26,6 @@ import {
   SheetTitle,
 } from "@/ui/sheet";
 import { ScrollArea } from "@/ui/scroll-area";
-import { cn } from "@/ui/utils";
 
 export interface PanelProps {
   readonly children: ReactNode;
@@ -33,8 +36,6 @@ export interface PanelProps {
   readonly headerAction?: ReactNode;
   readonly onOpenChange: (open: boolean) => void;
   readonly open: boolean;
-  /** "fit" grows with its content; "tall" fills the screen below the status bar (editors, long lists). */
-  readonly size?: "fit" | "tall";
   readonly testId: string;
   readonly title: ReactNode;
 }
@@ -44,7 +45,14 @@ export interface PanelProps {
  * scroll position) all depend on it, and ScrollArea's custom viewport would get in their way. Wide screens use the
  * ScrollArea for long lists in the side sheet (a thin, theme-matched scrollbar).
  */
-const BODY = "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-2";
+const BODY = "min-h-0 flex-1 overflow-y-auto overscroll-contain scroll-py-3 px-4 pt-1 pb-3";
+
+/** A press on a footer button keeps the field focused: a closing keyboard would move the button from under the tap. */
+const holdFocus = (event: PointerEvent<HTMLElement>) => {
+  if (event.target instanceof Element && event.target.closest("button") !== null) {
+    event.preventDefault();
+  }
+};
 
 export const Panel = ({
   children,
@@ -53,12 +61,22 @@ export const Panel = ({
   headerAction,
   onOpenChange,
   open,
-  size = "fit",
   testId,
   title,
 }: PanelProps) => {
   const wide = useWide();
   const frame = useKeyboardFrame();
+  const body = useRef<HTMLDivElement | null>(null);
+  // The keyboard shrinks the body after the field took focus: scroll that field back into what is left, with the
+  // buttons of its own small form (a skip reason, a post link) when they fit.
+  useEffect(() => {
+    const field = document.activeElement;
+    if (frame.inset > 0 && field !== null && body.current?.contains(field) === true) {
+      const form = field.closest("form") ?? field.closest("[data-slot=field]");
+      form?.scrollIntoView({ block: "nearest" });
+      field.scrollIntoView({ block: "nearest" });
+    }
+  }, [frame.inset]);
   if (wide) {
     return (
       <Sheet onOpenChange={onOpenChange} open={open}>
@@ -76,35 +94,35 @@ export const Panel = ({
       </Sheet>
     );
   }
-  // When the keyboard is open, cap to the visible band (vaul still lifts via bottom). Prefer visibleHeight over
-  // 100dvh so the drawer cannot extend into the covered region and flash a black strip.
-  const keyboardOpen = frame.inset > 0 && frame.visibleHeight > 0;
-  const visibleCap = keyboardOpen ? `${frame.visibleHeight}px` : undefined;
   return (
-    <Drawer onOpenChange={onOpenChange} open={open} repositionInputs>
+    // vaul's own keyboard handling (repositionInputs) ignores visualViewport.offsetTop and would fight the pin.
+    <Drawer onOpenChange={onOpenChange} open={open} repositionInputs={false}>
       <DrawerContent
-        className={cn(
-          "data-[vaul-drawer-direction=bottom]:max-h-[calc(100dvh-env(safe-area-inset-top,0px)-0.75rem)]",
-          size === "tall" && "h-[calc(100dvh-env(safe-area-inset-top,0px)-0.75rem)]",
-        )}
+        className="bg-background data-[vaul-drawer-direction=bottom]:mt-0 data-[vaul-drawer-direction=bottom]:max-h-none data-[vaul-drawer-direction=bottom]:rounded-none data-[vaul-drawer-direction=bottom]:border-t-0"
         data-testid={testId}
-        style={visibleCap === undefined ? undefined : { maxHeight: visibleCap }}
+        style={visualViewportPinStyle(frame)}
       >
-        <DrawerHeader className="flex-row items-center gap-3 text-left">
+        <DrawerHeader className="shrink-0 flex-row items-center gap-3 py-2 group-data-[vaul-drawer-direction=bottom]/drawer-content:text-left">
           <DrawerTitle className="min-w-0 flex-1 truncate text-lg">{title}</DrawerTitle>
           {headerAction}
           <DrawerDescription className="sr-only">{description}</DrawerDescription>
+          <DrawerClose asChild>
+            <Button
+              aria-label="Close"
+              className="-mr-2 size-11 rounded-full"
+              data-testid={`${testId}-close`}
+              size="icon-lg"
+              variant="ghost"
+            >
+              <XIcon />
+            </Button>
+          </DrawerClose>
         </DrawerHeader>
-        <div className={BODY}>{children}</div>
-        {footer === undefined ? (
-          <div className="h-[env(safe-area-inset-bottom,0px)] shrink-0" />
-        ) : (
-          <DrawerFooter
-            className={cn(
-              // Drop home-indicator padding while the keyboard covers it — otherwise a dead strip sits above the keys.
-              keyboardOpen ? "pb-4" : "pb-[calc(1rem+env(safe-area-inset-bottom,0px))]",
-            )}
-          >
+        <div className={BODY} ref={body}>
+          {children}
+        </div>
+        {footer !== undefined && (
+          <DrawerFooter className="shrink-0" onPointerDown={holdFocus}>
             {footer}
           </DrawerFooter>
         )}

@@ -406,7 +406,6 @@ export const DetailSheet = ({ detail, handlers, onClose, open, timeZone }: Detai
       }
     }}
     open={open}
-    size="tall"
     testId="detail-sheet"
     title={titleOf(detail)}
   >

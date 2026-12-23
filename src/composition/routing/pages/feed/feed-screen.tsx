@@ -6,7 +6,7 @@ import { LiveProvider } from "@/composition/providers";
 import { xSummary } from "@/entities/account";
 import { HealthBadges, HealthBanner } from "@/features/health";
 import type { Card } from "@/entities/feed";
-import { useFullScreenGuard, useStandalone } from "@/modules/device";
+import { useStandalone } from "@/modules/device";
 import { cn } from "@/ui/utils";
 import { FeedMain } from "./components/feed-main";
 import { FeedSheets } from "./components/feed-sheets";
@@ -21,14 +21,13 @@ const countOf = (cards: readonly Card[]) => {
 };
 
 const FeedApp = () => {
-  useFullScreenGuard();
   const standalone = useStandalone();
   const page = useFeedPage();
   const { status, x } = page;
   const summary = xSummary(x);
   return (
     <div
-      className="fixed inset-0 flex h-[var(--app-h,100dvh)] flex-col overflow-hidden bg-background"
+      className="fixed inset-0 flex h-dvh flex-col overflow-hidden bg-background"
       data-standalone={standalone}
       data-testid="app-shell"
     >

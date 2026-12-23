@@ -341,7 +341,6 @@ const ThreadEditor = ({
           }
         }}
         open={open}
-        size="tall"
         testId="thread-sheet"
         title={
           <Input

@@ -155,10 +155,6 @@ export const RejectBar = ({ card, onDismiss, onSave }: RejectBarProps) => {
   if (card === null) {
     return null;
   }
-  // Pad under the status bar only when the visual viewport starts at the top of the layout viewport.
-  const padTop = frame.offsetTop === 0;
-  // Home indicator only when the keyboard is closed; with the keyboard open the visible band already ends above it.
-  const padBottom = frame.inset === 0;
   if (wide) {
     return (
       <dialog
@@ -174,11 +170,7 @@ export const RejectBar = ({ card, onDismiss, onSave }: RejectBarProps) => {
   }
   return (
     <dialog
-      className={cn(
-        "z-50 m-0 flex max-h-none w-full max-w-none flex-col border-0 bg-background p-0 motion-safe:animate-in motion-safe:fade-in-0 open:flex",
-        padTop && "pt-[env(safe-area-inset-top,0px)]",
-        padBottom && "pb-[env(safe-area-inset-bottom,0px)]",
-      )}
+      className="z-50 m-0 flex max-h-none w-full max-w-none flex-col border-0 bg-background p-0 motion-safe:animate-in motion-safe:fade-in-0 open:flex"
       data-offset-top={frame.offsetTop}
       data-testid="reject-bar"
       data-visible-height={frame.visibleHeight}

@@ -240,7 +240,6 @@ export const ActivitySheet = ({
           }
         }}
         open={open}
-        size="tall"
         testId="activity-sheet"
         title="Activity"
       >

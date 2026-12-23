@@ -44,14 +44,16 @@ export const keyboardFrameOf = (
 };
 
 /**
- * Pin a fixed overlay to the visible viewport band (above the keyboard). Use only `top` + `height` — do not also
- * apply `bottom`, `paddingBottom`, or `marginBottom` from `inset`.
+ * Fill the visible viewport band with a fixed, full-screen sheet: every phone sheet takes its place from here. Use
+ * only `top` + `height` — do not also apply `bottom` or a margin from `inset`. The band always starts at the top of
+ * the screen, so the status bar is always cleared; the home indicator only while no keyboard covers it. Nothing may
+ * reach below the layout viewport: iOS can make it shorter than the screen and paints no page content under it.
  */
-export const visualViewportPinStyle = (
-  frame: Pick<KeyboardFrame, "offsetTop" | "visibleHeight">,
-): CSSProperties => ({
+export const visualViewportPinStyle = (frame: KeyboardFrame): CSSProperties => ({
   height: frame.visibleHeight > 0 ? frame.visibleHeight : "100dvh",
   left: 0,
+  paddingBottom: frame.inset > 0 ? 0 : "env(safe-area-inset-bottom, 0px)",
+  paddingTop: "env(safe-area-inset-top, 0px)",
   position: "fixed",
   right: 0,
   top: frame.offsetTop,
