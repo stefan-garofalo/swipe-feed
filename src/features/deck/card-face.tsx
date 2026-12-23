@@ -10,6 +10,7 @@ import {
   CardBadges,
   CardMedia,
   cardName,
+  NotesText,
   QuoteSnippet,
   RegenChip,
   RegenStatus,
@@ -123,7 +124,7 @@ export const Details = ({ card }: { readonly card: Card }) => {
       </CollapsibleTrigger>
       <CollapsibleContent className="flex flex-col gap-2 text-sm whitespace-pre-wrap text-muted-foreground">
         {lines.map((line) => (
-          <p key={line}>{line}</p>
+          <NotesText key={line} text={line} />
         ))}
       </CollapsibleContent>
     </Collapsible>
