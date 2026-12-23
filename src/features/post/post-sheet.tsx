@@ -4,7 +4,7 @@
 import { ExternalLinkIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { quoteUrl, xLength } from "@convex/lib/text";
-import { captionOptions, quoteHref } from "@/entities/feed";
+import { captionOptions, NotesText, quoteHref } from "@/entities/feed";
 import type { Card, PostInput } from "@/entities/feed";
 import { WhenPicker } from "@/entities/settings";
 import type { Schedule, WhenChoice } from "@/entities/settings";
@@ -264,12 +264,11 @@ const PostForm = ({
         {notes !== "" && (
           <Field>
             <FieldLabel>Notes</FieldLabel>
-            <p
+            <NotesText
               className="text-sm whitespace-pre-wrap text-muted-foreground"
-              data-testid="post-notes"
-            >
-              {notes}
-            </p>
+              testId="post-notes"
+              text={notes}
+            />
           </Field>
         )}
         <Field data-invalid={!linkOk}>
