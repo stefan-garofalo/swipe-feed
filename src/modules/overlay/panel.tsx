@@ -1,9 +1,10 @@
 "use client";
 // One overlay that is a bottom drawer on phones (vaul: drag down to dismiss, springy, keeps the focused input above the
 // keyboard) and a side sheet on wide screens. The header holds the title and an optional action; the body scrolls on
-// its own without chaining to the page; the footer sits above the home indicator.
+// its own without chaining to the page; the footer sits above the home indicator. Cap the drawer to the visual
+// viewport so regenerate / batch sheets cannot paint a black band above the iOS keyboard.
 import type { ReactNode } from "react";
-import { useWide } from "@/modules/device";
+import { useKeyboardFrame, useWide } from "@/modules/device";
 import {
   Drawer,
   DrawerContent,
@@ -57,6 +58,7 @@ export const Panel = ({
   title,
 }: PanelProps) => {
   const wide = useWide();
+  const frame = useKeyboardFrame();
   if (wide) {
     return (
       <Sheet onOpenChange={onOpenChange} open={open}>
@@ -74,6 +76,10 @@ export const Panel = ({
       </Sheet>
     );
   }
+  // When the keyboard is open, cap to the visible band (vaul still lifts via bottom). Prefer visibleHeight over
+  // 100dvh so the drawer cannot extend into the covered region and flash a black strip.
+  const keyboardOpen = frame.inset > 0 && frame.visibleHeight > 0;
+  const visibleCap = keyboardOpen ? `${frame.visibleHeight}px` : undefined;
   return (
     <Drawer onOpenChange={onOpenChange} open={open} repositionInputs>
       <DrawerContent
@@ -82,6 +88,7 @@ export const Panel = ({
           size === "tall" && "h-[calc(100dvh-env(safe-area-inset-top,0px)-0.75rem)]",
         )}
         data-testid={testId}
+        style={visibleCap === undefined ? undefined : { maxHeight: visibleCap }}
       >
         <DrawerHeader className="flex-row items-center gap-3 text-left">
           <DrawerTitle className="min-w-0 flex-1 truncate text-lg">{title}</DrawerTitle>
@@ -92,7 +99,12 @@ export const Panel = ({
         {footer === undefined ? (
           <div className="h-[env(safe-area-inset-bottom,0px)] shrink-0" />
         ) : (
-          <DrawerFooter className="pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">
+          <DrawerFooter
+            className={cn(
+              // Drop home-indicator padding while the keyboard covers it — otherwise a dead strip sits above the keys.
+              keyboardOpen ? "pb-4" : "pb-[calc(1rem+env(safe-area-inset-bottom,0px))]",
+            )}
+          >
             {footer}
           </DrawerFooter>
         )}
