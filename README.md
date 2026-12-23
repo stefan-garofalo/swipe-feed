@@ -130,7 +130,7 @@ node scripts/feed.mjs publish 001                       # or: node scripts/publi
 }
 ```
 
-`kind` is `still`, `video` or `text` (no media). `aspect` is width divided by height. A draft can arrive with an empty caption and only notes and options: you write the words on the phone. `quote` is optional and makes the draft a quote post; `"quote": null` removes it. Media goes straight from your machine to Vercel Blob (multipart for big videos); unchanged files aren't uploaded again. Video thumbnails need `ffmpeg`.
+`kind` is `still`, `video` or `text` (no media). `aspect` is width divided by height. A draft can arrive with an empty caption and only notes and options: you write the words on the phone. Notes and `source` link `http(s)` URLs and Markdown links; on X only an exact post URL (`x.com/<handle>/status/<id>`) becomes a link, while `@handles` and profile URLs stay plain text. `quote` is optional and makes the draft a quote post; `"quote": null` removes it. Media goes straight from your machine to Vercel Blob (multipart for big videos); unchanged files aren't uploaded again. Video thumbnails need `ffmpeg`.
 
 ## Drafting a thread
 
