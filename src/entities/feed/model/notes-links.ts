@@ -1,4 +1,5 @@
-// Turn Notes / source text into safe link segments: Markdown links, bare http(s) URLs, and @handles → x.com.
+// Turn Notes / source text into safe link segments: Markdown links and bare http(s) URLs. On X only exact post URLs
+// link: @handles and profile URLs stay plain text.
 // Pure; the phone view renders the segments. Rejects non-http(s) schemes so Notes never become XSS vectors.
 
 export interface NotesPlain {
@@ -19,12 +20,14 @@ interface BareUrlParts {
   readonly trail: string;
 }
 
-/** Markdown [label](url), bare http(s) URL, or @handle (not already part of a word). */
-const TOKEN =
-  /\[(?<mdLabel>[^\]]+)\]\((?<mdHref>[^)\s]+)\)|(?<bareUrl>https?:\/\/[^\s<]+)|(?<![A-Za-z0-9_])@(?<handle>[A-Za-z0-9_]{1,15})\b/gu;
+/** Markdown [label](url) or bare http(s) URL. */
+const TOKEN = /\[(?<mdLabel>[^\]]+)\]\((?<mdHref>[^)\s]+)\)|(?<bareUrl>https?:\/\/[^\s<]+)/gu;
+
+/** The hosts that serve X profiles; docs.x.com and the like are ordinary sites. */
+const X_HOST = /^(?:(?:www|mobile|m)\.)?(?:x|twitter)\.com\.?$/u;
 
 const X_STATUS =
-  /^(?:https?:\/\/)?(?:www\.|mobile\.)?(?:x|twitter)\.com\/(?<user>\w{1,15})\/status\/(?<id>\d{1,20})(?:[/?#].*)?$/iu;
+  /^(?:https?:\/\/)?(?:www\.|mobile\.|m\.)?(?:x|twitter)\.com\/(?<user>\w{1,15})\/status\/(?<id>\d{1,20})(?:[/?#].*)?$/iu;
 
 const TRAIL = /[).,;:!?\]'"]$/u;
 
@@ -40,6 +43,9 @@ export const safeHttpUrl = (raw: string): string | null => {
     return null;
   }
 };
+
+/** Whether Notes may link a safe URL: any site, but on X only an exact post, never a profile. */
+const isLinkable = (href: string) => !X_HOST.test(new URL(href).hostname) || X_STATUS.test(href);
 
 /** Peel trailing punctuation that is almost never part of the URL (keep balanced ')'). */
 const splitBareUrl = (raw: string): BareUrlParts => {
@@ -115,27 +121,25 @@ export const linkifyNotes = (text: string): readonly NotesSegment[] => {
       pushText(segments, text.slice(cursor, index));
     }
     const [whole] = match;
-    const { bareUrl, handle, mdHref, mdLabel } = match.groups ?? {};
+    const { bareUrl, mdHref, mdLabel } = match.groups ?? {};
     if (mdLabel !== undefined && mdHref !== undefined) {
       const href = safeHttpUrl(mdHref);
       if (href === null) {
         pushText(segments, whole);
-      } else {
+      } else if (isLinkable(href)) {
         pushLink(segments, href, notesLinkLabel(href, mdLabel));
+      } else {
+        pushText(segments, mdLabel);
       }
     } else if (bareUrl !== undefined) {
       const { href: raw, trail } = splitBareUrl(bareUrl);
       const href = safeHttpUrl(raw);
-      if (href === null) {
+      if (href === null || !isLinkable(href)) {
         pushText(segments, whole);
       } else {
         pushLink(segments, href, notesLinkLabel(href));
         pushText(segments, trail);
       }
-    } else if (handle === undefined) {
-      pushText(segments, whole);
-    } else {
-      pushLink(segments, `https://x.com/${handle}`, `@${handle}`);
     }
     cursor = index + whole.length;
   }

@@ -1,5 +1,5 @@
 "use client";
-// Notes / source lines with Markdown links, bare http(s) URLs and @handles as tappable external links.
+// Notes / source lines with Markdown links and bare http(s) URLs as tappable external links (never X profiles).
 // Pointer events stop here so a tap never starts a card swipe.
 import { linkifyNotes } from "../model/notes-links";
 
