@@ -247,6 +247,30 @@ describe("publisher", () => {
       await expect(req(requestIdOf(r))).resolves.toMatchObject({ status: "awaiting_owner" });
     });
 
+    it("a draft first published with a quote hands off prefilled and never calls X", async () => {
+      const url = "https://x.com/EffectTS_/status/1868000000000000001";
+      await t.mutation(api.feed.upsert, {
+        items: [{ caption: "Quote me", id: "q1", quote: { url }, version: 1 }],
+        secret: SERVER_SECRET,
+      });
+      const items = await rows(t, "items");
+      const card = must(
+        items.find((row) => row.id === "q1"),
+        "no item q1",
+      );
+      // The post sheet prefills its quote link from the stored card.
+      const rid = requestIdOf(
+        await post("q1", { caption: card.caption, quoteUrl: card.quote?.url ?? null }),
+      );
+      due();
+      await expect(publish()).resolves.toStrictEqual([{ id: rid, outcome: "awaiting_owner" }]);
+      expect(x.posts).toHaveLength(0);
+      await expect(req(rid)).resolves.toMatchObject({
+        payload: { caption: "Quote me", quoteUrl: url },
+        status: "awaiting_owner",
+      });
+    });
+
     it("awaiting_owner quote posts stay out of the due queue", async () => {
       const rid = requestIdOf(
         await post("p1", { quoteUrl: "https://x.com/EffectTS_/status/1868000000000000001" }),

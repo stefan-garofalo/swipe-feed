@@ -219,6 +219,38 @@ describe("the feed", () => {
       await expect(item("p1")).resolves.toHaveProperty("quote", null);
     });
 
+    it("saves a brand-new draft's quote on the first insert", async () => {
+      const r = await upsertItems([
+        piece(4, {
+          media: null,
+          quote: {
+            handle: "EffectTS_",
+            name: "Effect",
+            text: "hi",
+            url: "https://twitter.com/EffectTS_/status/5?s=1",
+          },
+        }),
+      ]);
+      expect(r).toMatchObject({ added: 1, updated: 0 });
+      await expect(item("p4")).resolves.toHaveProperty("quote", {
+        handle: "EffectTS_",
+        name: "Effect",
+        text: "hi",
+        url: "https://x.com/EffectTS_/status/5",
+      });
+    });
+
+    it.each<[string, Readonly<Record<string, Json>>]>([
+      ["absent", {}],
+      ["null", { quote: null }],
+      ["not an object", { quote: "https://x.com/EffectTS_/status/5" }],
+      ["not an X post link", { quote: { text: "hi", url: "https://example.com/post" } }],
+    ])("a brand-new draft has no quote when it is %s", async (_case, extra) => {
+      const r = await upsertItems([piece(4, { media: null, ...extra })]);
+      expect(r.added).toBe(1);
+      await expect(item("p4")).resolves.toHaveProperty("quote", null);
+    });
+
     it("tells the owner's devices about new drafts without failing the upsert when push is off", async () => {
       await addMedia("m/p4.png");
       const r = await upsertItems([piece(4)]);

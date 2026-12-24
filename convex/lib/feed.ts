@@ -849,11 +849,12 @@ const updateExisting = Effect.fn("Feed.updateExisting")(function* (
 const insertNew = Effect.fn("Feed.insertNew")(function* (
   id: string,
   row: CleanRow,
+  quote: Quote | null,
   handled: Handled | null,
 ) {
   const at = yield* now;
   yield* write((ctx) =>
-    ctx.db.insert("items", { ...row, decided: false, edited: false, id, updatedAt: at }),
+    ctx.db.insert("items", { ...row, decided: false, edited: false, id, quote, updatedAt: at }),
   );
   const have = yield* itemDoc(id);
   if (handled !== null && have !== null) {
@@ -872,7 +873,7 @@ const upsertOne = Effect.fn("Feed.upsertOne")(function* ({ raw, row }: Cleaned) 
   const handled = handledOf(raw);
   const have = yield* itemDoc(id);
   if (have === null) {
-    return yield* insertNew(id, row, handled);
+    return yield* insertNew(id, row, cleanQuote(raw.quote), handled);
   }
   // Open regenerations that require a plan refuse here before any write.
   const revision = yield* requireChangePlan(have, raw, row);
