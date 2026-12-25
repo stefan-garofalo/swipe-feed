@@ -51,7 +51,7 @@ Scheduled posts publish on time through Convex: approving with Schedule or a pic
 
 ### Hot hours
 
-**Schedule** never picks a time outside `POST_WINDOW_START`–`POST_WINDOW_END` in `POST_TIMEZONE` (15:00–19:00 Europe/Rome by default) and keeps `MIN_POST_SPACING_MINUTES` (150) from every other post, posted or waiting. With these defaults that's two slots a day, for example 15:00 and 17:30. A thread counts as one post. You can change the gap in the Activity sheet (30 minutes to 6 hours); that overrides the env value. Bulk approvals each take the next free slot automatically (rolling into the next day when today's window is full).
+**Schedule** never picks a time outside `POST_WINDOW_START`–`POST_WINDOW_END` in `POST_TIMEZONE` (15:00–19:00 Europe/Rome by default) and keeps `MIN_POST_SPACING_MINUTES` (150) from every other post, posted or waiting. With these defaults that's two slots a day, for example 15:00 and 17:30. A thread counts as one post. You can change the gap in the Activity sheet (30 minutes to 6 hours); that overrides the env value. A new gap also re-packs the posts already waiting on **Schedule**: same order, inside the window, rolling into the next days when needed. Times you picked yourself, **Post now**, and posts that are due, retrying, handed off or done keep their time. Bulk approvals each take the next free slot automatically (rolling into the next day when today's window is full).
 
 ### Web Push
 
@@ -226,7 +226,7 @@ npm run lint        # the managed oxlint policy (.devpunks/settings.json)
 npm run build
 ```
 
-The tests cover the hot-hours scheduler (including DST), the OAuth 2.0 flow (PKCE against RFC 7636's example, code exchange, rotating refresh, concurrent refresh, revoked tokens), the X client (chunked upload, STATUS polling, error classes), the publisher's duplicate guards (overlapping runs, undo races, unknown outcomes, threads resuming), the feed semantics, regenerated cards returning to the queue, rejection reasons, signed webhook delivery and retries, the Convex auth boundaries (server secret, view token, owner token), the phone's owner mutations, Web Push, the agent API and CLI, and the Neon import. [tests/support/app.ts](tests/support/app.ts) wires the app's services to the in-memory Convex with a fixed configuration.
+The tests cover the hot-hours scheduler (including DST), the OAuth 2.0 flow (PKCE against RFC 7636's example, code exchange, rotating refresh, concurrent refresh, revoked tokens), the X client (chunked upload, STATUS polling, error classes), the publisher's duplicate guards (overlapping runs, undo races, unknown outcomes, threads resuming), the feed semantics, regenerated cards returning to the queue, rejection reasons, the queue re-packing when the gap changes, signed webhook delivery and retries, the Convex auth boundaries (server secret, view token, owner token), the phone's owner mutations, Web Push, the agent API and CLI, and the Neon import. [tests/support/app.ts](tests/support/app.ts) wires the app's services to the in-memory Convex with a fixed configuration.
 
 [tests/e2e/ui.ts](tests/e2e/ui.ts) drives the running app in a headless browser on phone and desktop sizes, including the live regeneration states. It seeds its own drafts through the agent API and posts nothing. Start the app in dry-run mode against a local Convex deployment, then run it with Node (`playwright-core` is a dev dependency; `CHROMIUM` points at a Chromium or headless-shell binary, `SHOTS=<dir>` saves a screenshot at each step):
 

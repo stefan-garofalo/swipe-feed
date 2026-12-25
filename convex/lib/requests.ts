@@ -635,7 +635,7 @@ export const activity = Effect.gen(function* () {
 });
 
 /** Give one waiting post its new slot, and its queued or scheduled decisions with it. */
-const moveTo = Effect.fn("Requests.moveTo")(function* (row: Req, runAt: number, at: number) {
+export const moveTo = Effect.fn("Requests.moveTo")(function* (row: Req, runAt: number, at: number) {
   yield* write((ctx) => ctx.db.patch(row._id, { runAt, updatedAt: at }));
   const decisions = yield* decisionsForRequest(row.id);
   yield* Effect.forEach(

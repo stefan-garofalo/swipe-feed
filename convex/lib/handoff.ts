@@ -10,7 +10,7 @@ import * as Effect from "effect/Effect";
 import { internal } from "../_generated/api";
 import type { Cfg } from "./config";
 import { iso, kvGet, kvSet, now, requestDoc } from "./db";
-import { write } from "./effect/services";
+import { read, write } from "./effect/services";
 import type { Reader, Writer } from "./effect/services";
 import { stringOrNull } from "./json";
 
@@ -37,6 +37,27 @@ const sendAt = (
   at: number,
   args: { appUrl: string; publish?: true; relay?: true; requestId: string },
 ) => write((ctx) => ctx.scheduler.runAt(at, internal.handoff.send, args));
+
+/** Schedules the publish hand-off of a request in place of the one still pending, so a moved post has one timer. */
+const publishRequestAt = Effect.fn("Handoff.publishRequestAt")(function* (
+  at: number,
+  appUrl: string,
+  requestId: string,
+) {
+  const row = yield* requestDoc(requestId);
+  if (row === null) {
+    return;
+  }
+  const { handoffJob } = row;
+  if (handoffJob !== null && handoffJob !== undefined) {
+    const job = yield* read((ctx) => ctx.db.system.get(handoffJob));
+    if (job?.state.kind === "pending") {
+      yield* write((ctx) => ctx.scheduler.cancel(handoffJob));
+    }
+  }
+  const next = yield* sendAt(at, { appUrl, publish: true, requestId });
+  yield* write((ctx) => ctx.db.patch(row._id, { handoffJob: next }));
+});
 
 /** Schedules the publish cron kick (kept here so `handoff.ts` is not circular with `internal.handoff`). */
 export const scheduleKickPublish = (appUrl: string): Effect.Effect<void, never, Writer> =>
@@ -89,11 +110,7 @@ export const handOff = <A extends HandoffAsk>(
     const current = yield* now;
     const when = result.when ?? "";
     if (PUBLISH_WHEN.has(when) && result.duplicate !== true) {
-      yield* sendAt(publishAt(when, result.runAt, current), {
-        appUrl: cfg.appUrl,
-        publish: true,
-        requestId,
-      });
+      yield* publishRequestAt(publishAt(when, result.runAt, current), cfg.appUrl, requestId);
     }
     if (result.relay === true) {
       yield* sendAt(current, { appUrl: cfg.appUrl, relay: true, requestId });
@@ -112,7 +129,7 @@ export const handOffRetry = (
       return;
     }
     const current = yield* now;
-    yield* sendAt(current, { appUrl: cfg.appUrl, publish: true, requestId });
+    yield* publishRequestAt(current, cfg.appUrl, requestId);
   });
 
 /**
@@ -134,9 +151,5 @@ export const handOffQueued = (
     }
     const current = yield* now;
     const when = row.scheduleMode === "now" ? "now" : "at";
-    yield* sendAt(publishAt(when, iso(row.runAt), current), {
-      appUrl: cfg.appUrl,
-      publish: true,
-      requestId,
-    });
+    yield* publishRequestAt(publishAt(when, iso(row.runAt), current), cfg.appUrl, requestId);
   });

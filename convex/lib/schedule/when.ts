@@ -4,7 +4,7 @@
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
 import type { Cfg } from "../config";
-import { FAR_MS, kvGet, kvSet, now, requestsByStatus } from "../db";
+import { FAR_MS, kvGet, now, requestsByStatus } from "../db";
 import { refuse } from "../errors";
 import { textOf } from "../json";
 import type { Json } from "../json";
@@ -24,12 +24,14 @@ export const validSpacing = (value: Json | undefined): value is number =>
   Number.isInteger(value) && Number(value) >= SPACING_RANGE[0] && Number(value) <= SPACING_RANGE[1];
 
 /** Start times taken by posts and threads (waiting, or out in the last 3 days), the last one out, and the spacing. */
-export const scheduleState = Effect.fn("Schedule.state")(function* (excludeId?: string) {
+export const scheduleState = Effect.fn("Schedule.state")(function* (
+  exclude: readonly string[] = [],
+) {
   const at = yield* now;
   const open = yield* Effect.forEach(OPEN, requestsByStatus, { concurrency: "unbounded" });
   const occupied: number[] = [];
   for (const row of open.flat()) {
-    if (isPost(row.kind) && row.id !== excludeId && Number.isFinite(row.runAt)) {
+    if (isPost(row.kind) && !exclude.includes(row.id) && Number.isFinite(row.runAt)) {
       occupied.push(row.runAt ?? 0);
     }
   }
@@ -43,7 +45,7 @@ export const scheduleState = Effect.fn("Schedule.state")(function* (excludeId?: 
   let lastPosted = 0;
   for (const row of posted) {
     const { postedAt } = row;
-    if (isPost(row.kind) && row.id !== excludeId && Number.isFinite(postedAt)) {
+    if (isPost(row.kind) && !exclude.includes(row.id) && Number.isFinite(postedAt)) {
       const time = postedAt ?? 0;
       lastPosted = Math.max(lastPosted, time);
       if (time >= at - RECENT_MS) {
@@ -125,15 +127,4 @@ export const resolveWhen = Effect.fn("Schedule.resolveWhen")(function* (
     return { mode, runAt: yield* nextAutoSlot(cfg) } satisfies When;
   }
   return { mode, runAt: yield* pickedTime(asked.scheduleAt) } satisfies When;
-});
-
-/** The Activity sheet's spacing setting: whole minutes inside SPACING_RANGE, else refused. */
-export const saveSpacing = Effect.fn("Schedule.saveSpacing")(function* (spacingMin: number) {
-  if (!validSpacing(spacingMin)) {
-    return yield* refuse(
-      `spacingMin must be a whole number from ${SPACING_RANGE[0]} to ${SPACING_RANGE[1]}`,
-    );
-  }
-  yield* kvSet(SPACING_KEY, spacingMin);
-  return { ok: true as const, spacingMin };
 });

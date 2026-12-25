@@ -86,6 +86,8 @@ const respaceRequest = Effect.fn("Publisher.respace")(function* ({ id, runAt, wh
   const updatedAt = yield* now;
   yield* write((ctx) =>
     ctx.db.patch(row._id, {
+      // back to a plain waiting post, so a new gap may move it (lib/schedule/spacing.ts)
+      claimedAt: null,
       result: `Moved to the next hot-hours slot: ${why}`,
       runAt,
       updatedAt,

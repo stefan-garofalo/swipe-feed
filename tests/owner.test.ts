@@ -88,14 +88,16 @@ const TABLES: readonly TableNames[] = [
 const stored = async (t: TestConvex) => {
   // Convex's own `_id` / `_creationTime` count every document, including the hand-off a phone write schedules
   // (convex/lib/handoff.ts), and are never exposed, so the twins compare the app's fields only. The `appUrl` kv row
-  // is written only by owner hand-offs (cron fallback); server twins leave that to Next.js follow-up.
+  // and a request's `handoffJob` are written only by owner hand-offs; server twins leave that to Next.js follow-up.
   const tables = await Promise.all(
     TABLES.map(async (table) => {
       const docs = await rows(t, table);
       const fields = docs.map(({ _creationTime, _id, ...rest }) => rest);
       return [
         table,
-        table === "kv" ? fields.filter((row) => !("k" in row && row.k === "appUrl")) : fields,
+        table === "kv"
+          ? fields.filter((row) => !("k" in row && row.k === "appUrl"))
+          : fields.map((row) => ({ ...row, handoffJob: undefined })),
       ];
     }),
   );
@@ -426,16 +428,22 @@ describe("the phone's writes", () => {
       const jobs = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
       const handoffs = jobs
         .filter((job) => job.name === "handoff:send")
-        .map((job) => ({ args: jsonOf(job.args[0]), at: job.scheduledTime }))
+        .map((job) => ({
+          args: jsonOf(job.args[0]),
+          at: job.scheduledTime,
+          state: job.state.kind,
+        }))
         .toSorted((left, right) => left.at - right.at);
       expect(handoffs).toStrictEqual([
         {
           args: { appUrl: "https://feed.example", publish: true, requestId },
           at: Date.parse(runAt ?? ""),
+          state: "canceled",
         },
         {
           args: { appUrl: "https://feed.example", publish: true, requestId },
           at: Date.parse(later),
+          state: "pending",
         },
       ]);
       await expect(t.query(internal.handoff.rememberedUrl, {})).resolves.toBe(

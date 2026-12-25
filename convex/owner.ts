@@ -18,7 +18,7 @@ import { handOff, handOffQueued, handOffRetry } from "./lib/handoff";
 import { decodeLoose, jsonOf } from "./lib/json";
 import { SaveBody, saveAndAnnounce } from "./lib/rejections";
 import { newBatch, reorder as reorderPosts, requestAction as actOnRequest } from "./lib/requests";
-import { saveSpacing } from "./lib/schedule/when";
+import { saveSpacing } from "./lib/schedule/spacing";
 import { threadAction as actOnThread, ThreadBody } from "./lib/threads";
 
 const decodeDecide = decodeLoose(DecideBody);
@@ -140,12 +140,15 @@ export const batch = mutation({
     ),
 });
 
-/** The Activity sheet's spacing: whole minutes from 30 to 360 (else a 400 refusal), answered as `{ ok, spacingMin }`. */
+/**
+ * The Activity sheet's spacing: whole minutes from 30 to 360 (else a 400 refusal), answered as `{ ok, spacingMin }`.
+ * A new gap re-packs the posts waiting on Schedule in the same mutation.
+ */
 export const setSpacing = mutation({
   args: { spacingMin: v.number(), token: v.string() },
   handler: (ctx, { spacingMin, token }) =>
     runMutation(
       ctx,
-      asOwner(token, () => asResult(saveSpacing(spacingMin))),
+      asOwner(token, (cfg) => asResult(saveSpacing(spacingMin, cfg))),
     ),
 });

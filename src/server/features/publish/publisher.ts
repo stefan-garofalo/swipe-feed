@@ -28,6 +28,11 @@ import { postThread } from "./thread";
 
 const RUN_MS = 240_000;
 const LATE_MS = 60 * 60_000;
+/**
+ * A post goes up a moment after its slot (or minutes, when the cron picks it up), so the next slot is a little less
+ * than the gap away from it. Up to this much less still counts as spaced; without it every on-time post would move.
+ */
+const SLOT_DRIFT_MS = 5 * 60_000;
 const SPACING_RANGE = { max: 360, min: 30 };
 
 type QueuedRequest = NonNullable<FunctionReturnType<typeof api.publisher.request>>;
@@ -59,7 +64,7 @@ const respace = Effect.fnUntraced(function* (request: QueuedRequest) {
     timeZone: settings.window.timeZone,
   };
   const at = yield* Clock.currentTimeMillis;
-  const tooClose = state.lastPosted > 0 && at - state.lastPosted < window.spacingMs;
+  const tooClose = state.lastPosted > 0 && at - state.lastPosted < window.spacingMs - SLOT_DRIFT_MS;
   const lateAtNight = !inWindow(at, window) && at - (request.runAt ?? at) > LATE_MS;
   if (!(tooClose || lateAtNight)) {
     return false;
