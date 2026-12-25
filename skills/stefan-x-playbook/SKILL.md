@@ -31,7 +31,7 @@ The app enforces rules 1 and 2.
 ## Making a batch
 
 1. Read the ledger, open rejections, and the sources listed in `proposal-prompt.md` section 2.
-2. Send `proposal-prompt.md` verbatim to Gemini 4 Neon with the material appended, including `skills/image-prompt.md` verbatim and, once confirmed, `/workspace/cmo/story-map.md`. For code-sourced topics, send pointers only (see the delegation rule).
+2. Send `proposal-prompt.md` verbatim to Gemini 4 Neon with the material appended, including `skills/image-prompt.md` verbatim and `/workspace/cmo/story-map.md`. For code-sourced topics, send pointers only (see the delegation rule).
 3. Neon returns exactly 8 proposals with `card_tsx` for standalones. Render, check against `proposal-prompt.md`, then publish each draft:
    `node scripts/feed.mjs new <slug> --batch <name>`, fill in `meta.json`, `node scripts/feed.mjs publish <piece>`.
 4. A batch is done when all 8 drafts are in the app.
@@ -56,7 +56,10 @@ Run this on **every** piece of Stefan's feedback: a chat message, a swipe-feed r
 6. **Persist and settle.** Commit the skill changes in `stefan-garofalo/swipe-feed` with a clear message naming the feedback (for example `skills: #53/#54 first-read clarity gate`). Mark processed swipe-feed rejections settled: `node scripts/feed.mjs settle <id>... --note "<what changed>"`. Push when `git push` works cleanly; otherwise report the unpushed commit.
 7. **Confirm briefly.** One short message to Stefan: what rule changed and where. If nothing changed, say nothing beyond the acknowledgement.
 
-## Story routines (draft until Stefan confirms the story map)
+## Story routines (confirmed 25 Dec 2026)
 
-- **Story reaction check, every 2 days around 18:00 Europe/Madrid**: review Stefan's recent posts and their replies, bookmarks and quotes, update `/workspace/cmo/story-map.md`, and message Stefan only when there is a concrete story continuation or callback worth pitching. Silent otherwise.
-- **Sunday 22:45 weekly review**: include 3–4 short optional interview questions (what happened, what went wrong, what you noticed, what you believe now) and save his answers to the story map's interview log.
+Story threads and the north-star anchor live in `/workspace/cmo/story-map.md`; the generation rules are in `proposal-prompt.md` section 7.
+
+- **Story reaction check, every 2 days around 18:00 Europe/Madrid**: review Stefan's recent posts and their replies, bookmarks and quotes, update the thread entries in `/workspace/cmo/story-map.md`, and message Stefan only when there is a concrete story continuation or callback worth pitching. Silent otherwise.
+- **Sunday 22:45 weekly review**: include 3–4 short optional interview questions (what happened, what went wrong, what you noticed, what you believe now) and save his answers to the story map's weekly interview log.
+- **New threads**: propose one only when it grows from @Learning, Stefan's north star, his active study tracks or his interview answers, and only after Stefan agrees. Record dropped candidates in the story map.
