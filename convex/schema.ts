@@ -130,6 +130,8 @@ export default defineSchema({
     attempts: v.number(),
     claimedAt: nullable(v.number()),
     createdAt: v.number(),
+    // The scheduled `handoff.send` that publishes this post at runAt; replaced whenever the post moves.
+    handoffJob: nullable(v.id("_scheduled_functions")),
     id: v.string(),
     idempotencyKey: nullable(v.string()),
     itemId: nullable(v.string()),

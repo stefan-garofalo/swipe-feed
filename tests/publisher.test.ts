@@ -13,7 +13,7 @@ import { layerDryRun } from "@/server/integrations/x/client";
 import { XApiError } from "@/server/integrations/x/errors";
 import { AGENT_TOKEN, fakeServer, SERVER_SECRET, testApp } from "./support/app";
 import type { TestApp, TestConvex, TestServices } from "./support/app";
-import { addMedia, clock, rome, rows } from "./support/convex";
+import { addMedia, cfgOf, clock, rome, rows } from "./support/convex";
 import {
   answer,
   cards,
@@ -635,6 +635,48 @@ describe("publisher", () => {
         new Date(rome("2026-12-22", "15:00")).toISOString(),
       );
       expect(x.posts).toHaveLength(0);
+    });
+
+    it("a post moved by a new gap stays put at its old time and goes out once at the new one", async () => {
+      await startAt(rome("2026-12-21", "14:00"));
+      await post("p1", { when: "auto" });
+      const second = requestIdOf(await post("p2", { caption: "two", when: "auto" }));
+      await t.mutation(api.schedule.setSpacing, {
+        cfg: cfgOf(),
+        secret: SERVER_SECRET,
+        spacingMin: 240,
+      });
+      clock.set(rome("2026-12-21", "15:00"));
+      await publish();
+      // A hand-off left over from the old 17:30 slot finds nothing due.
+      clock.set(rome("2026-12-21", "17:30"));
+      await expect(publish({ onlyId: second })).resolves.toStrictEqual([]);
+      expect(x.posts).toHaveLength(1);
+      // The new slot is 19:00, a gap after 15:00 although the first post went up a moment later than that.
+      clock.set(rome("2026-12-21", "19:00"));
+      await Promise.all([publish(), publish({ onlyId: second })]);
+      await publish();
+      expect(x.posts.map((sent) => sent.text)).toStrictEqual(["Caption for p1", "two"]);
+    });
+
+    it("a tightly packed queue goes out slot by slot, in order", async () => {
+      await startAt(rome("2026-12-21", "14:00"));
+      await post("p1", { when: "auto" });
+      await post("p2", { caption: "two", when: "auto" });
+      await post("p3", { caption: "three", when: "auto" });
+      await t.mutation(api.schedule.setSpacing, {
+        cfg: cfgOf(),
+        secret: SERVER_SECRET,
+        spacingMin: 60,
+      });
+      // Each run starts a few seconds after its slot.
+      clock.set(rome("2026-12-21", "15:00") + 20_000);
+      await publish();
+      clock.set(rome("2026-12-21", "16:00") + 5000);
+      await publish();
+      clock.set(rome("2026-12-21", "17:00") + 2000);
+      await publish();
+      expect(x.posts.map((sent) => sent.text)).toStrictEqual(["Caption for p1", "two", "three"]);
     });
 
     it("a picked time is used as is", async () => {

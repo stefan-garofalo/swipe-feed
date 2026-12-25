@@ -151,6 +151,32 @@ export const nextSlot = ({
   throw new Error(`no free slot in the next ${maxDays} days`);
 };
 
+export interface RepackOptions {
+  /** earliest allowed start for the first post */
+  after: number;
+  /** start times that stay where they are, any order */
+  fixed: number[];
+  /** current start times of the posts to place, in queue order (ascending) */
+  times: number[];
+  window: HotHours;
+}
+
+/**
+ * New start times for a waiting queue, in the same order: each post takes the first slot after the post before it.
+ * A post never moves ahead of a fixed time it was behind; it moves behind one it was ahead of only when it no longer
+ * fits in front of it.
+ */
+export const repack = ({ after, fixed, times, window }: RepackOptions): number[] => {
+  const placed: number[] = [];
+  let from = after;
+  for (const time of times) {
+    from = Math.max(from, ...fixed.filter((o) => o <= time));
+    from = nextSlot({ after: from, occupied: [...fixed, ...placed.slice(-1)], window });
+    placed.push(from);
+  }
+  return placed;
+};
+
 /** True when a post starting at `t` keeps its distance from every other occupied time. */
 export const spacedFrom = (t: number, occupied: number[], spacingMs: number) =>
   occupied.every((o) => Math.abs(t - o) >= spacingMs);

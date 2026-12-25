@@ -6,8 +6,8 @@ import type { HotHours } from "@convex/lib/schedule/slots";
 import type { Json } from "@convex/lib/json";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
-import { ConvexBackend } from "../../integrations/convex/backend";
-import { AppConfig } from "../../platform/config/app-config";
+import { accepted, ConvexBackend } from "../../integrations/convex/backend";
+import { AppConfig, convexCfg } from "../../platform/config/app-config";
 import type { AppSettings } from "../../platform/config/app-config";
 import { BadRequest } from "../../platform/http/errors";
 import { SPACING_RANGE } from "./contract";
@@ -61,7 +61,7 @@ export const nextAutoSlot = Effect.gen(function* () {
   );
 });
 
-/** The Activity sheet's spacing: whole minutes inside SPACING_RANGE, else 400. */
+/** The Activity sheet's spacing: whole minutes inside SPACING_RANGE, else 400. Convex re-packs the queue with it. */
 export const saveSettings = Effect.fn("Schedule.saveSettings")(function* (value: Json | undefined) {
   if (value === undefined) {
     return yield* new BadRequest({ message: "spacingMin required" });
@@ -72,7 +72,13 @@ export const saveSettings = Effect.fn("Schedule.saveSettings")(function* (value:
     });
   }
   const backend = yield* ConvexBackend;
-  yield* backend.mutation(api.schedule.setSpacing, { spacingMin: value });
+  const settings = yield* AppConfig;
+  yield* accepted(
+    yield* backend.mutation(api.schedule.setSpacing, {
+      cfg: convexCfg(settings),
+      spacingMin: value,
+    }),
+  );
   const [schedule, spacing] = yield* Effect.all([scheduleInfo, spacingMin], {
     concurrency: "unbounded",
   });
