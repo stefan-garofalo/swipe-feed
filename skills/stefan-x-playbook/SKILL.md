@@ -30,7 +30,7 @@ The app enforces rules 1 and 2.
 
 ## Making a batch
 
-Generate drafts autonomously, including sending prompts to Gemini 4 Neon and publishing drafts to the swipe feed, without asking Stefan for approval. Stefan, 26 Dec 2026, 10:36, after an approval card stopped the daily batch: "WHY THE FUCK IS THERE AN APPROVAL CARD FOR THIS JUST FUXKIKG DO IT AUTONOMOUSLY". Stefan still approves what gets posted to X.
+Using cloud agents is always pre-approved, including launching them and sending follow-ups to Gemini 4 Neon, in scheduled routines and in chat. Generating, revising, rendering, and publishing swipe-feed drafts is always pre-approved too. Run all of this autonomously without asking Stefan for approval. Stefan decides what needs review and what does not; he reviews the drafts themselves before anything is posted to X. Existing routing rules still apply (swipe-feed app coding goes to T3 Code). Stefan, 26 Dec 2026, 10:36: "WHY THE FUCK IS THERE AN APPROVAL CARD FOR THIS JUST FUXKIKG DO IT AUTONOMOUSLY". Stefan, 26 Dec 2026, 12:03: "PORCODIO THIS LITERALLY NEVER WAS TO BE APPROVED IN PAST DAYS NEVER NEVER EVER" / "PORCOFIO FUCJING RUN IT. ITS ALWAYS PRE APPROVRD" / "I DECIDE WHATS TO BE REVIEWD AND WHATS NOT. I DECIDE". Stefan, 26 Dec 2026, 12:35: "this must be always approved. you can always use cloud agents".
 
 1. Read the ledger, open rejections, and the sources listed in `proposal-prompt.md` section 2.
 2. Send `proposal-prompt.md` verbatim to Gemini 4 Neon with the material appended, including `skills/image-prompt.md` verbatim and `/workspace/cmo/story-map.md`. For code-sourced topics, send pointers only (see the delegation rule).
