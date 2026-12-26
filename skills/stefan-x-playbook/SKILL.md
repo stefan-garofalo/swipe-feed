@@ -30,7 +30,7 @@ The app enforces rules 1 and 2.
 
 ## Making a batch
 
-Using cloud agents is always pre-approved, including launching them and sending follow-ups to Gemini 4 Neon, in scheduled routines and in chat. Generating, revising, rendering, and publishing swipe-feed drafts is always pre-approved too. Run all of this autonomously without asking Stefan for approval. Stefan decides what needs review and what does not; he reviews the drafts themselves before anything is posted to X. Existing routing rules still apply (swipe-feed app coding goes to T3 Code). Stefan, 26 Dec 2026, 10:36: "WHY THE FUCK IS THERE AN APPROVAL CARD FOR THIS JUST FUXKIKG DO IT AUTONOMOUSLY". Stefan, 26 Dec 2026, 12:03: "PORCODIO THIS LITERALLY NEVER WAS TO BE APPROVED IN PAST DAYS NEVER NEVER EVER" / "PORCOFIO FUCJING RUN IT. ITS ALWAYS PRE APPROVRD" / "I DECIDE WHATS TO BE REVIEWD AND WHATS NOT. I DECIDE". Stefan, 26 Dec 2026, 12:35: "this must be always approved. you can always use cloud agents".
+Using cloud agents is always pre-approved (26 Dec), including launching them and sending follow-ups to Gemini 4 Neon, in scheduled routines and in chat. Generating, revising, rendering and publishing swipe-feed drafts is always pre-approved too. Run all of this autonomously without asking Stefan for approval. Stefan decides what needs review and what does not; he reviews the drafts themselves before anything is posted to X. Existing routing rules still apply (swipe-feed app coding goes to T3 Code).
 
 1. Read the ledger, open rejections, and the sources listed in `proposal-prompt.md` section 2.
 2. Send `proposal-prompt.md` verbatim to Gemini 4 Neon with the material appended, including `skills/image-prompt.md` verbatim and `/workspace/cmo/story-map.md`. For code-sourced topics, send pointers only (see the delegation rule).
@@ -40,23 +40,41 @@ Using cloud agents is always pre-approved, including launching them and sending 
 
 ## Feedback intake flow
 
-Run this on **every** piece of Stefan's feedback: a chat message, a swipe-feed rejection reason, a regeneration note, or praise. Do it before replying with anything beyond a short acknowledgement.
+Run this on **every** piece of Stefan's feedback: a chat message, a swipe-feed rejection, a regeneration note, or praise. CMO owns intake, whether the feedback arrives in chat or through the swipe-feed realtime-events routine. Finish it before replying with anything beyond a short acknowledgement. Adding his quote next to a rule is not intake. Intake is done only when the rule itself says the new direction.
 
-1. **Capture word for word.** Keep Stefan's exact wording, the date and time, and the card number or post it refers to. Never paraphrase a rule into something softer.
-2. **Classify.**
-   - Not a rule (a one-off action like "posted", "ok do it", a bug report): act on it, no rule change.
-   - Praise: record it as a benchmark in the matching topic section of `proposal-prompt.md` (for example #49).
-   - A standing rule or correction: continue.
-3. **Route to the single owning place.**
-   - Generation, voice, topic, quote, visual, story or revision rules → `skills/proposal-prompt.md`, in the right topic section.
-   - App, posting, workflow, delegation or intake mechanics → this file.
-   - Recurring stories, reactions, interview answers → `/workspace/cmo/story-map.md`.
-   - Profile → high-level invariants only.
-   - Memory → a one-line dated changelog entry only, never a rule store.
-4. **Conflict check: latest steer wins.** Scan the target section before writing. If an older rule conflicts, edit or delete it in place so only Stefan's newest steer remains. Never append a dated patch section ("24 Dec gates"), and never soften his constraint. If two steers conflict and it is unclear which is newer or what he meant, ask Stefan once, briefly.
-5. **Dedupe.** Each rule lives in exactly one section of one file. If it already exists, do not add it again. If it exists elsewhere, move it to the owning place.
-6. **Persist and settle.** Commit the skill changes in `stefan-garofalo/swipe-feed` with a clear message naming the feedback (for example `skills: #53/#54 first-read clarity gate`). Mark processed swipe-feed rejections settled: `node scripts/feed.mjs settle <id>... --note "<what changed>"`. Push when `git push` works cleanly; otherwise report the unpushed commit.
-7. **Confirm briefly.** One short message to Stefan: what rule changed and where. If nothing changed, say nothing beyond the acknowledgement.
+**1. Save first, always.** Before anything else, write the item as its own file in `/workspace/cmo/feedback-inbox/`, named `<id>.md`, holding the id, Madrid time, card, and Stefan's words exactly. Ids, one per event:
+- `rej:<rejection id>`
+- `chat:<message id>`, or `chat:<YYYY-MM-DDTHH:MM:SS>-<n>` when no message id is available (`n` = 1, 2, … for several messages in the same second)
+- `note:<card>:<event id>`, or `note:<card>:<YYYY-MM-DDTHH:MM:SS>-<n>` for repeated regenerations of one card
+
+Never overwrite an existing inbox file. If the same event is saved again (a retry), reuse the id it already has; pick a new `n` only for a different event. Swipe-feed rejections are also durable in the app while open (`node scripts/feed.mjs rejections`), so a missed one is picked up from there.
+
+**2. Take the lock, or leave it to the owner.** `git pull --ff-only`, then `mkdir /workspace/cmo/.feedback-intake.lock` and write your own run token into `owner` inside it.
+- If it exists and is under 15 minutes old, another intake owns it: stop here. Your item is saved in the inbox, and the owner or the next run processes it. Never touch that lock.
+- If it is older than 15 minutes, the owner died: remove it and take it again.
+- Release only your own lock: remove it only if `owner` still holds your token.
+
+**3. Process every pending item** while you hold the lock: every file in the inbox, every log row still `pending`, and every open swipe-feed rejection not yet logged. Copy each new item into `skills/feedback-log.md` with `landed in` = `pending`. An item is done only when its log row's `landed in` names where it landed; a row that is only logged is resumed, never skipped.
+
+For each pending item:
+1. **Direction.** One sentence on what must change in future proposals or in how CMO works, as strong as he said it.
+2. **Classify.** `action`: a one-off instruction or bug report with no lesson; do it, no rule change. `one-off`: about this card or angle only ("not interested"); add the angle to gate 15 and keep any standing lesson in the reason. `standing`: a direction for future proposals. `praise`: update the benchmark in the matching section, only if it changes what "good" means.
+3. **Route.** Generation, voice, topic, quote, visual, story or revision rules go to `proposal-prompt.md`. Workflow, posting, delegation, approvals or intake go to this file. Stories go to `/workspace/cmo/story-map.md`. The profile keeps high-level invariants only. Memory keeps a one-line dated changelog entry only, never rules.
+4. **Rewrite the rule** in place so it states the new direction, or add one new rule in the format below. Never append his quote, the card number and a timestamp to an unchanged rule. If he repeats a complaint because a generated post broke an existing rule, that rule is too weak or was not applied: make it more concrete and checkable, so the next generation can check each proposal against it. Record `no change` only when the existing rule already fully expresses it and the feedback does not show a generation failure.
+5. **Latest steer wins.** Read the whole rulebook, not only the target section. Rewrite or delete an older conflicting rule in place. Never add a dated patch section, and never soften his constraint. If it is unclear which steer is newer or what he meant, ask him once, briefly.
+6. **Dedupe.** One rule per direction, in one place. Merge duplicates into the owning rule.
+
+**4. Verify, commit, push.** Run `git diff` and `node scripts/check-rulebook.mjs`. For each standing item, point to the sentence in the rule that now states its direction; if the only change is an added quote, citation or date, go back to step 4 of the item. The check must pass. Set each finished row's `landed in` to the rule that carries it (or `action` / `no change` with the reason). Commit the batch, message naming the cards and the direction (for example `skills: #61/#64 broad high-signal takes gate`), and push to `origin/main`. If the push fails, report the unpushed commit and do not settle anything.
+
+**5. Settle, clean up, confirm.** Only after the push, settle the processed swipe-feed rejections (`node scripts/feed.mjs settle <id>... --note "<rule changed>"`) and delete their inbox files, and the inbox files of finished chat and note items. Then send one short message to Stefan naming the rule that changed and what it now says; if nothing changed, say nothing beyond a short acknowledgement. Never settle or confirm an item whose direction is not in a rule.
+
+**6. Before releasing,** check the inbox, the log and open rejections again for anything that arrived meanwhile, and process it from step 3. Then release your own lock.
+
+**Rule format.** One bullet or numbered item per rule:
+`- **Short name** (DD Mon): imperative instruction for future proposals.`
+The date is when Stefan last set or changed the rule. No quotes of his feedback, no rejection reasons, no timestamps. Card numbers only in gate 15 and on benchmarks. Calibration examples in section 4 are post texts, not feedback.
+
+**Code and specs.** Intake never means digging through code. When feedback asks for depth on a code-sourced card, pass the pointers to Gemini 4 Neon (see the delegation rule).
 
 ## Story routines (confirmed 25 Dec 2026)
 
