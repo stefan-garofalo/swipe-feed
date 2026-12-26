@@ -30,6 +30,8 @@ The app enforces rules 1 and 2.
 
 ## Making a batch
 
+Generate drafts autonomously, including sending prompts to Gemini 4 Neon and publishing drafts to the swipe feed, without asking Stefan for approval. Stefan, 26 Dec 2026, 10:36, after an approval card stopped the daily batch: "WHY THE FUCK IS THERE AN APPROVAL CARD FOR THIS JUST FUXKIKG DO IT AUTONOMOUSLY". Stefan still approves what gets posted to X.
+
 1. Read the ledger, open rejections, and the sources listed in `proposal-prompt.md` section 2.
 2. Send `proposal-prompt.md` verbatim to Gemini 4 Neon with the material appended, including `skills/image-prompt.md` verbatim and `/workspace/cmo/story-map.md`. For code-sourced topics, send pointers only (see the delegation rule).
 3. Neon returns exactly 8 proposals with `card_tsx` for standalones. Render, check against `proposal-prompt.md`, then publish each draft:
