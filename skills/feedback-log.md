@@ -52,3 +52,4 @@ Columns:
 | rej:7b3f4ec6-3efa-4773-b837-33f5df1d31b3 | 26 Dec 13:29 | #61 | againike some other post i recently rejected. too specific low signal | standing | same direction as #64 and earlier #53: broad, high-signal takes only | proposal-prompt gate 3, gate 5; angle in gate 15 |
 | rej:5ba70a74-25e6-44ce-94ea-81962b9efc97 | 26 Dec 13:29 | #60 | not interested | one-off | drop the finder/refuter agent loop angle | proposal-prompt gate 15 |
 | chat:2026-12-26 13:31 | 26 Dec 13:31 | | did you use your new feedback intake flow to properly store this new direction? | standing | intake must change the rule itself, not append quotes | playbook, feedback intake flow |
+| rej:a6479fc0-7ea4-400a-9432-5b133991fb7a | 27 Dec 10:47 | #73 | not high signal | standing | drop proposals whose core takeaway is already familiar to experienced engineers, even with real metrics, a personal result, a visual or sassy wording | proposal-prompt gate 5; angle in gate 15 |
