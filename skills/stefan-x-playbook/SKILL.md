@@ -26,7 +26,7 @@ The app enforces rules 1 and 2.
 3. **Timely quote posts first** (since 23 Dec 2026): target 2 quote posts a day on early-accelerating niche posts, alongside standalones. Replies stay selective, for high-value threads.
 4. **Quote hand-off**: the X API refuses quotes of other people's posts, so quote cards are never auto-posted. Send Stefan the prefilled X draft link (text-only, no graph) and he posts it by hand with zero friction. If a quote card ever auto-posts or shows failed, fix the card state.
 5. **Links go in a reply**, never in the post body.
-6. **Follow up on traffic**: when a post or reply passes ~100 views or gets a reply, flag it in reviews so Stefan can follow up within a few hours.
+6. **Follow up on traffic** (28 Dec): when a post or reply passes ~100 views or gets a reply from a real person, flag it in reviews so Stefan can follow up within a few hours. Filter out AI slop and bot replies first; never flag or pitch them as follow-ups or story continuations.
 
 ## Making a batch
 
@@ -80,6 +80,6 @@ The date is when Stefan last set or changed the rule. No quotes of his feedback,
 
 Story threads and the north-star anchor live in `/workspace/cmo/story-map.md`; the generation rules are in `proposal-prompt.md` section 7.
 
-- **Story reaction check, every 2 days around 18:00 Europe/Madrid**: review Stefan's recent posts and their replies, bookmarks and quotes, update the thread entries in `/workspace/cmo/story-map.md`, and message Stefan only when there is a concrete story continuation or callback worth pitching. Silent otherwise.
+- **Story reaction check, every 2 days around 18:00 Europe/Madrid** (28 Dec): review Stefan's recent posts and their replies, bookmarks and quotes, filter out AI slop and bot replies, update the thread entries in `/workspace/cmo/story-map.md`, and message Stefan only when there is a concrete story continuation or callback worth pitching. Silent otherwise.
 - **Sunday 22:45 weekly review**: include 3–4 short optional interview questions (what happened, what went wrong, what you noticed, what you believe now) and save his answers to the story map's weekly interview log.
 - **New threads**: propose one only when it grows from @Learning, Stefan's north star, his active study tracks or his interview answers, and only after Stefan agrees. Record dropped candidates in the story map.
