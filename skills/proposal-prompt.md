@@ -108,6 +108,7 @@ Source: @0xHvdes, https://x.com/0xHvdes/status/2136156517837443456. People remem
 - **Revisions are granular** (22 Dec): change only the parts Stefan's note says are bad. Mark each part (title, each caption by number, image, source) keep, minimal edit or rewrite. Praised or unmentioned parts stay word for word in the same position.
 - **Blend his concepts** (23 Dec): a regenerated caption must blend the concepts Stefan stated in his regeneration request.
 - **Deep dive on code-sourced cards**: when the note asks for more depth, you (Neon) dig through the pointed repo, threads and docs yourself, per gate 4 in section 3.
+- **Drop removed examples from kept visuals too** (28 Dec): when a revision drops a specific example and asks to keep the graph, keep the exact same graph structure and layout, but regenerate `card.tsx` through Gemini 4 Neon so no label inside the image still mentions the dropped example.
 
 ## 9. Hard guardrails
 
