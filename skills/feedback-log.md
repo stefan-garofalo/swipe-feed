@@ -63,3 +63,4 @@ Columns:
 | rej:5df597c3-08ef-4914-ac3a-a520581707df | 28 Dec 16:35 | #69 | other posts are more important and for today i only want to post the best | action | scheduling priority trim for today only; no rule change and angle not banned | no change (today's priority trim only, angle not banned) |
 | rej:41245985-fa50-42cb-80d4-0c26540a596d | 29 Dec 10:01 | #91 | è un post banale e ovvio | standing | banal, obvious takes fail gate 5 for quotes too; drop quotes that only restate the quoted post or a widely shared AI-era framing | proposal-prompt gate 5; angle in gate 15 |
 | rej:834e782e-f0e2-4b4e-b407-6cfd01a6806c | 29 Dec 10:06 | #86 | too specific | standing | repeat of #53/#61/#64: gate 3 gets a checkable breadth test; drop takes tied to one integration choice or tool category | proposal-prompt gate 3; angle in gate 15 |
+| chat:t249u | 29 Dec 10:09 | | i want 1h | standing | standalones go out 1 hour apart; stop flagging 1-hour gaps | playbook posting rule 2 |

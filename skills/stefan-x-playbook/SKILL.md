@@ -22,7 +22,7 @@ Stefan, 25 Dec 2026, 11:40, replying to CMO saying it was "still digging through
 The app enforces rules 1 and 2.
 
 1. **Hot hours**: standalones and quotes go out 15:00–19:00 Europe/Rome. Never at night.
-2. **Spacing**: at most one standalone every 2–3 hours (default 2 h 30 min). Never a burst.
+2. **Spacing** (29 Dec): space standalones 1 hour apart. Never flag a 1-hour gap as a spacing problem.
 3. **Timely quote posts first** (since 23 Dec 2026): target 2 quote posts a day on early-accelerating niche posts, alongside standalones. Replies stay selective, for high-value threads.
 4. **Quote hand-off**: the X API refuses quotes of other people's posts, so quote cards are never auto-posted. Send Stefan the prefilled X draft link (text-only, no graph) and he posts it by hand with zero friction. If a quote card ever auto-posts or shows failed, fix the card state.
 5. **Links go in a reply**, never in the post body.
