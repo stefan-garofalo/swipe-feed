@@ -64,3 +64,4 @@ Columns:
 | rej:41245985-fa50-42cb-80d4-0c26540a596d | 29 Dec 10:01 | #91 | è un post banale e ovvio | standing | banal, obvious takes fail gate 5 for quotes too; drop quotes that only restate the quoted post or a widely shared AI-era framing | proposal-prompt gate 5; angle in gate 15 |
 | rej:834e782e-f0e2-4b4e-b407-6cfd01a6806c | 29 Dec 10:06 | #86 | too specific | standing | repeat of #53/#61/#64: gate 3 gets a checkable breadth test; drop takes tied to one integration choice or tool category | proposal-prompt gate 3; angle in gate 15 |
 | chat:t249u | 29 Dec 10:09 | | i want 1h | standing | standalones go out 1 hour apart; stop flagging 1-hour gaps | playbook posting rule 2 |
+| rej:bafdc67f-2c5f-4242-b0e4-18c6b88097ce | 29 Dec 10:10 | #87 | i dont think its interesting given the storytelling we want | standing | a thread tag is not story fit; thread-tagged proposals must read as the next beat of that thread | proposal-prompt section 7; angle in gate 15 |
