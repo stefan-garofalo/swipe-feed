@@ -66,3 +66,4 @@ Columns:
 | chat:t249u | 29 Dec 10:09 | | i want 1h | standing | standalones go out 1 hour apart; stop flagging 1-hour gaps | playbook posting rule 2 |
 | rej:bafdc67f-2c5f-4242-b0e4-18c6b88097ce | 29 Dec 10:10 | #87 | i dont think its interesting given the storytelling we want | standing | a thread tag is not story fit; thread-tagged proposals must read as the next beat of that thread | proposal-prompt section 7; angle in gate 15 |
 | rej:ab9a3c4a-2f21-49fe-b4bd-754b94de6fda | 29 Dec 10:11 | #84 | not interesting | one-off | drop the contract-bounded machine code beats hand-written code angle | proposal-prompt gate 15 |
+| rej:a8023b94-2be9-4224-b9a0-636e1fbaf97b | 30 Dec 22:17 | #107 | weird and obscure unclear | standing | repeat of #53/#54/#65: every title, caption option and image label must be clear on a single read in plain words about a familiar problem; drop or rewrite odd, niche or unclear cards | proposal-prompt gate 11; angle in gate 15 |
